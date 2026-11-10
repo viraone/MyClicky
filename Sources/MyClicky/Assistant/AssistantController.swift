@@ -1869,9 +1869,9 @@ final class AssistantController {
     /// Chrome's front window is on, onto the clipboard, then a
     /// SCREENSHOT_STATUS line the phone shows as a toast (not spoken).
     private func copyChromeScreenToClipboard() async {
-        switch await ChromeScreenshot.copyEntireScreenToClipboard(capture: capture) {
+        switch await ChromeScreenshot.saveEntireScreen(capture: capture, onSaved: { [weak self] image, url in self?.showCapture(image: image, url: url) }) {
         case .copied:
-            remote.broadcast("SCREENSHOT_STATUS OK\tChrome screenshot copied to the clipboard")
+            remote.broadcast("SCREENSHOT_STATUS OK\tScreenshot saved to VIRADETH_RESUME and copied to the clipboard")
         case .chromeNotOpen:
             remote.broadcast("SCREENSHOT_STATUS FAIL\tChrome is not open on the Mac")
         case .failed(let message):

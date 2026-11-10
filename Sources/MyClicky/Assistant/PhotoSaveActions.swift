@@ -30,9 +30,8 @@ enum PhotoSaveActions {
             status("Couldn't create the \(folderName) folder: \(error.localizedDescription)", false)
             return
         }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd 'at' h.mm.ss a"
-        let name = "Photo from phone \(formatter.string(from: Date())).jpg"
+        let existing = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let name = "qw\(CaptureNumbering.nextNumber(existingNames: existing)).jpg"
         let url = folder.appendingPathComponent(name)
         do {
             try imageData.write(to: url)

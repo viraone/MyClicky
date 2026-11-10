@@ -23,6 +23,26 @@ enum ChromeScreenshot {
         }
     }
 
+    /// ENTIRE SCREEN: the same PNG, also saved as the next qwN.png in
+    /// Desktop/VIRADETH_RESUME and handed to `onSaved` (the Capture tab).
+    static func saveEntireScreen(capture: ScreenCaptureService,
+                                 onSaved: @MainActor (NSImage, URL) -> Void) async -> Outcome {
+        guard let screen = frontmostChromeWindowScreen() else { return .chromeNotOpen }
+        do {
+            let png = try await capture.captureDisplayPNG(screen: screen)
+            let url = try CaptureNumbering.nextFileURL(ext: "png")
+            try png.write(to: url)
+            ActivityLog.recordAction("entire-screen", ["file": url.lastPathComponent])
+            let pasteboard = NSPasteboard.general
+            pasteboard.clearContents()
+            pasteboard.setData(png, forType: .png)
+            if let image = NSImage(data: png) { onSaved(image, url) }
+            return .copied
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
     /// The display holding Chrome's frontmost window, or nil when Chrome is
     /// not running or has no real window on screen.
     static func frontmostChromeWindowScreen() -> NSScreen? {

@@ -72,11 +72,7 @@ final class CaptureController {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 
         let existing = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        let usedNumbers = existing.compactMap { name -> Int? in
-            guard name.hasPrefix("qw"), name.hasSuffix(".png") else { return nil }
-            return Int(name.dropFirst(2).dropLast(4))
-        }
-        let nextNumber = (usedNumbers.max() ?? 0) + 1
+        let nextNumber = CaptureNumbering.nextNumber(existingNames: existing)
         return folder.appendingPathComponent("qw\(nextNumber).png")
     }
 }
