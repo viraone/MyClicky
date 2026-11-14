@@ -31,7 +31,6 @@ final class AssistantController {
     private let gmailCleanup = GmailCleanupWindowController()
     private let breakCoach = BreakCoach()
     private let typeScriptLSP = TypeScriptLSPClient()
-    private let ollama = OllamaService()
     /// The passage a copy verb last put on the clipboard — what "that" means
     /// in "text that to Noah". Kept apart from `NSPasteboard.general` on
     /// purpose: the system clipboard is shared with every app on the Mac and
@@ -1000,13 +999,9 @@ final class AssistantController {
         let provider = panel.state.codeAIProvider
         // DeepSeek is not wired into the Code tab yet: use Claude, exactly
         // like the safest fallback, rather than sending it this project.
-        let apiKey = provider.usesClaudeService ? KeychainService.anthropicAPIKey() : nil
-        if provider.usesClaudeService, apiKey == nil {
+        let apiKey = KeychainService.anthropicAPIKey()
+        if apiKey == nil {
             panel.state.logCode(.error, "No Anthropic API key found in Keychain.\n\nRun this once in Terminal:\n\(KeychainService.setupCommand)")
-            return
-        }
-        if provider == .ollama, !panel.state.codeImages.isEmpty {
-            panel.state.logCode(.error, "The selected local coding model is text-only. Remove attached images or switch to Claude.")
             return
         }
         ActivityLog.recordAction("code-ask", ["text": question, "files": "\(project.files.count)",
@@ -1019,7 +1014,6 @@ final class AssistantController {
         }
         panel.state.logCode(.question, question)
         busy = true
-        warmUpDebounce?.cancel()
         synthesizer.stopSpeaking(at: .immediate)
         panel.state.status = .thinking
         panel.state.errorText = nil
@@ -1036,38 +1030,22 @@ final class AssistantController {
             }
             do {
                 let answerText: String
-                if provider == .ollama {
-                    if let warmUp = warmUpInFlight {
-                        panel.state.logCode(.status, "Letting the cache warm-up finish first…")
-                        await warmUp.value
-                    }
-                    answerText = try await ollama.askAboutCode(
-                        question: question, project: project, focusedFile: focusedFile,
-                        changedFiles: changedFiles, history: history,
-                        model: panel.state.codeOllamaModel
-                    ) { [weak self] status in
-                        guard let self, id == self.requestID else { return }
-                        self.panel.state.logCode(.status, status)
-                    }
-                    panel.state.codeUsage = nil
-                } else {
-                    let claude = AnthropicService(apiKey: apiKey!)
-                    let answer = try await claude.askAboutCode(question: question, project: project,
-                                                               focusedFile: focusedFile, images: images,
-                                                               changedFiles: changedFiles,
-                                                               history: history) { [weak self] status in
-                        guard let self, id == self.requestID else { return }
-                        self.panel.state.logCode(.status, status)
-                    }
-                    panel.state.codeUsage = answer.usage
-                    answerText = answer.text
-                    if let usage = answer.usage {
-                        panel.state.codeSpentUSD += usage.costUSD
-                        refreshLiveCost(force: true)
-                        ActivityLog.recordAction("code-answer", ["cache_read": "\(usage.cacheRead)",
-                                                                 "cache_write": "\(usage.cacheWrite)",
-                                                                 "input": "\(usage.input)", "output": "\(usage.output)"])
-                    }
+                let claude = AnthropicService(apiKey: apiKey!)
+                let answer = try await claude.askAboutCode(question: question, project: project,
+                                                           focusedFile: focusedFile, images: images,
+                                                           changedFiles: changedFiles,
+                                                           history: history) { [weak self] status in
+                    guard let self, id == self.requestID else { return }
+                    self.panel.state.logCode(.status, status)
+                }
+                panel.state.codeUsage = answer.usage
+                answerText = answer.text
+                if let usage = answer.usage {
+                    panel.state.codeSpentUSD += usage.costUSD
+                    refreshLiveCost(force: true)
+                    ActivityLog.recordAction("code-answer", ["cache_read": "\(usage.cacheRead)",
+                                                             "cache_write": "\(usage.cacheWrite)",
+                                                             "input": "\(usage.input)", "output": "\(usage.output)"])
                 }
                 try Task.checkCancellation()
                 guard id == requestID else { return }
@@ -1079,75 +1057,6 @@ final class AssistantController {
                 guard id == requestID, !Task.isCancelled else { return }
                 panel.state.status = .idle
                 panel.state.logCode(.error, error.localizedDescription)
-            }
-        }
-    }
-
-    private func refreshOllamaModels() {
-        panel.state.codeOllamaStatus = "Connecting to Ollama…"
-        Task {
-            do {
-                let models = try await ollama.models()
-                panel.state.codeOllamaModels = models
-                panel.state.codeOllamaStatus = models.isEmpty ? "No local models installed" : "Ollama ready"
-            } catch {
-                panel.state.codeOllamaStatus = error.localizedDescription
-            }
-        }
-    }
-
-    /// Feeds the current project prompt to the local model a moment after
-    /// it changes, so the cache is warm by the time a question is typed.
-    /// Debounced: browsing files fires this on every click. Skipped while a
-    /// question is in flight — that request warms the same cache itself.
-    ///
-    /// Only the debounce is ever cancelled. Once a warm-up request has been
-    /// sent it always runs to completion: dropping the connection makes
-    /// Ollama abort a model load in progress or discard the half-read
-    /// prompt, so a cancelled warm-up costs more than a finished one. The
-    /// next warm-up or question simply queues behind it.
-    private var warmUpDebounce: Task<Void, Never>?
-    private var warmUpInFlight: Task<Void, Never>?
-    private func scheduleLocalCodeWarmUp() {
-        warmUpDebounce?.cancel()
-        guard panel.state.codeAIProvider == .ollama, panel.state.codeProject != nil, !busy else { return }
-        warmUpDebounce = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(1_200))
-            guard let self, !Task.isCancelled else { return }
-            await self.warmUpInFlight?.value
-            // Re-read after waiting: the user may have moved on to another file.
-            guard !Task.isCancelled, !self.busy, let project = self.panel.state.codeProject else { return }
-            let focused = self.panel.state.codeFocusedFile
-            let changed = self.panel.state.codeChangedFiles
-            let model = self.panel.state.codeOllamaModel
-            let request = Task { [weak self] in
-                guard let self else { return }
-                let started = Date()
-                guard let window = try? await self.ollama.warmCodePrompt(
-                    project: project, focusedFile: focused, changedFiles: changed, model: model
-                ) else { return }
-                let seconds = Date().timeIntervalSince(started)
-                // Only worth a line when it did real work; a cache hit is silent.
-                if seconds >= 2 {
-                    let scope = focused.map { ($0 as NSString).lastPathComponent } ?? "project slice"
-                    self.panel.state.logCode(.status, "Warmed \(model) with \(scope) · \(window / 1024)K context · \(String(format: "%.0f", seconds)) s — questions about it are fast now.")
-                }
-            }
-            self.warmUpInFlight = request
-            await request.value
-            if self.warmUpInFlight == request { self.warmUpInFlight = nil }
-        }
-    }
-
-    private func refreshAskOllamaModels() {
-        panel.state.askOllamaStatus = "Connecting to Ollama…"
-        Task {
-            do {
-                let models = try await ollama.models()
-                panel.state.askOllamaModels = models
-                panel.state.askOllamaStatus = models.isEmpty ? "No local models installed" : "Ollama ready"
-            } catch {
-                panel.state.askOllamaStatus = error.localizedDescription
             }
         }
     }
@@ -1257,16 +1166,6 @@ final class AssistantController {
             ActivityLog.recordAction("ask-history-clear", [:])
         }
         panel.state.onDropIntoAsk = { [weak self] urls in self?.addAskAttachments(urls: urls, via: "drop") }
-        panel.state.onAskProviderChanged = { [weak self] provider in
-            if provider == .ollama { self?.refreshAskOllamaModels() }
-        }
-        panel.state.onRefreshAskOllamaModels = { [weak self] in self?.refreshAskOllamaModels() }
-        panel.state.onAskModelChanged = { [weak self] previous, _ in
-            Task { [weak self] in
-                guard let self else { return }
-                _ = await self.ollama.unload(previous)
-            }
-        }
         panel.state.onDropIntoCode = { [weak self] urls in self?.dropIntoCode(urls: urls) }
         panel.state.onAttachCodeImages = { [weak self] in self?.attachImagesToCode() }
         panel.state.onPasteCodeImage = { [weak self] in self?.pasteCodeImage() }
@@ -1297,23 +1196,6 @@ final class AssistantController {
         panel.state.onLintCode = { [weak self] id, path in self?.lintCode(linterID: id, path: path) }
         panel.state.onRunExtensionAction = { [weak self] verb, params in self?.runExtensionAction(verb: verb, params: params, from: "panel") }
         startExtensions()
-        panel.state.onCodeProviderChanged = { [weak self] provider in
-            if provider == .ollama {
-                self?.refreshOllamaModels()
-                self?.scheduleLocalCodeWarmUp()
-            }
-        }
-        panel.state.onCodeContextChanged = { [weak self] in self?.scheduleLocalCodeWarmUp() }
-        panel.state.onRefreshOllamaModels = { [weak self] in self?.refreshOllamaModels() }
-        panel.state.onCodeModelChanged = { [weak self] previous, _ in
-            // Otherwise the model just left behind stays resident for its
-            // keep-alive window alongside the new one.
-            Task { [weak self] in
-                guard let self, await self.ollama.unload(previous) else { return }
-                self.panel.state.logCode(.status, "Unloaded \(previous) from memory.")
-            }
-            self?.scheduleLocalCodeWarmUp()
-        }
         panel.state.onApplyCodeBlock = { [weak self] code, find, path in self?.applyCodeBlock(code, replacing: find, path: path) }
         panel.state.onAttachCodeProject = { [weak self] in self?.pickCodeProject() }
         panel.state.onReloadCodeProject = { [weak self] in self?.reloadCodeProject() }
@@ -2552,11 +2434,6 @@ final class AssistantController {
             panel.state.status = .idle
             return
         }
-        if provider == .ollama, !panel.state.askAttachments.isEmpty {
-            panel.state.errorText = "The selected local model is text-only. Remove attached images or switch Ask to Claude."
-            panel.state.status = .idle
-            return
-        }
         if provider == .deepseek, !panel.state.askAttachments.isEmpty {
             panel.state.errorText = "DeepSeek is text-only. Remove attached images or switch to Claude."
             panel.state.status = .idle
@@ -2649,19 +2526,7 @@ final class AssistantController {
                 }
                 let answerText: String
                 let highlight: CGRect?
-                if provider == .ollama {
-                    let history = panel.state.askHistory.reversed().map {
-                        (question: $0.question, answer: $0.answer)
-                    }
-                    answerText = try await ollama.ask(
-                        question: question, context: context, history: history,
-                        model: panel.state.askOllamaModel
-                    ) { [weak self] status in
-                        guard let self, id == self.requestID else { return }
-                        self.panel.state.answer = status
-                    }
-                    highlight = nil
-                } else if provider == .deepseek {
+                if provider == .deepseek {
                     let history = panel.state.askHistory.reversed().map {
                         (question: $0.question, answer: $0.answer)
                     }

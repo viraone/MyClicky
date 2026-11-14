@@ -7,11 +7,10 @@ import os
 
 private let log = Logger(subsystem: "MyClicky", category: "documentary")
 
-/// The Peeky Code Doc tab: pick a code file, a model writes a short
+/// The Peeky Code Doc tab: pick a code file, Claude writes a short
 /// documentary script about it, and a local Manim + Kokoro pipeline turns
-/// that into a narrated, animated MP4. The script writer is either a local
-/// model through Ollama (default — free, nothing leaves the Mac) or Claude;
-/// narration and rendering always happen on this Mac.
+/// that into a narrated, animated MP4. Narration and rendering always
+/// happen on this Mac.
 ///
 /// The pipeline lives outside the app (default `~/code-documentary`) so it
 /// can be edited and run by hand too — see `make_doc.py` there.
@@ -95,63 +94,14 @@ final class CodeDocumentaryModel: ObservableObject {
 
     // MARK: Script writer
 
-    /// Who writes the script (and answers paused-frame questions). Local is
-    /// the default: the file never leaves this Mac and there's no API charge.
-    /// Claude remains one click away for the best narration.
+    /// Who writes the script (and answers paused-frame questions).
     @Published var scriptProvider: CodeAIProvider {
         didSet {
             UserDefaults.standard.set(scriptProvider.rawValue, forKey: Self.providerKey)
-            if scriptProvider == .ollama { refreshOllamaModels() }
         }
     }
-    @Published var ollamaModel: String {
-        didSet { UserDefaults.standard.set(ollamaModel, forKey: Self.ollamaModelKey) }
-    }
-    @Published var ollamaModels: [String] = []
 
     static let providerKey = "documentaryProvider"
-    static let ollamaModelKey = "documentaryOllamaModel"
-    static let defaultOllamaModel = "qwen3-coder-next"
-
-    /// One tag for the picker: `"claude"` or `"ollama:<model>"`.
-    var scriptEngine: String {
-        get { scriptProvider.usesClaudeService ? "claude" : "ollama:\(ollamaModel)" }
-        set {
-            if newValue == "claude" {
-                scriptProvider = .claude
-            } else if newValue.hasPrefix("ollama:") {
-                ollamaModel = String(newValue.dropFirst("ollama:".count))
-                scriptProvider = .ollama
-            }
-        }
-    }
-
-    /// Models offered in the picker: the chosen one always, the default
-    /// always, then whatever Ollama has installed.
-    var ollamaChoices: [String] {
-        var out: [String] = []
-        for tag in [ollamaModel, Self.defaultOllamaModel] + ollamaModels {
-            let base = tag.hasSuffix(":latest") ? String(tag.dropLast(":latest".count)) : tag
-            if !out.contains(where: { $0 == base || $0 == tag || $0.hasPrefix("\(base):") }) { out.append(base) }
-        }
-        return out
-    }
-
-    var scriptWriterLabel: String {
-        scriptProvider.usesClaudeService ? "Claude" : AssistantState.ollamaDisplayName(ollamaModel)
-    }
-
-    let ollama = OllamaService()
-    private var ollamaRefresh: Task<Void, Never>?
-
-    func refreshOllamaModels() {
-        ollamaRefresh?.cancel()
-        ollamaRefresh = Task { [weak self] in
-            guard let self, let models = try? await self.ollama.models() else { return }
-            guard !Task.isCancelled else { return }
-            self.ollamaModels = models.filter { !$0.hasPrefix("nomic-embed") }
-        }
-    }
 
     private var process: Process?
     private var generation = 0
@@ -159,8 +109,7 @@ final class CodeDocumentaryModel: ObservableObject {
     init() {
         voice = UserDefaults.standard.string(forKey: "documentaryVoice") ?? "am_michael"
         quality = Quality(rawValue: UserDefaults.standard.string(forKey: "documentaryQuality") ?? "") ?? .high
-        scriptProvider = CodeAIProvider(rawValue: UserDefaults.standard.string(forKey: Self.providerKey) ?? "") ?? .ollama
-        ollamaModel = UserDefaults.standard.string(forKey: Self.ollamaModelKey) ?? Self.defaultOllamaModel
+        scriptProvider = CodeAIProvider(rawValue: UserDefaults.standard.string(forKey: Self.providerKey) ?? "") ?? .claude
         refreshRecent()
     }
 
@@ -268,15 +217,13 @@ final class CodeDocumentaryModel: ObservableObject {
         phase = .writingScript
         ActivityLog.recordAction("code-documentary", ["file": source.lastPathComponent,
                                                       "kind": kind.rawValue,
-                                                      "writer": scriptProvider.usesClaudeService ? "claude" : ollamaModel])
+                                                      "writer": "claude"])
 
         Task {
             do {
                 let code = try String(contentsOf: source, encoding: .utf8)
                 append("Reading \(source.lastPathComponent) (\(code.split(separator: "\n", omittingEmptySubsequences: false).count) lines)")
-                append(scriptProvider.usesClaudeService
-                       ? "Asking Claude for a documentary script…"
-                       : "Asking \(scriptWriterLabel) on this Mac for a documentary script — nothing leaves the machine…")
+                append("Asking Claude for a documentary script…")
                 var script = try await Self.writeScript(for: code, at: source, kind: kind, using: requester)
                 guard gen == generation else { return }
                 scriptTitle = script["title"] as? String
@@ -313,9 +260,8 @@ final class CodeDocumentaryModel: ObservableObject {
 
     // MARK: Provider routing
 
-    /// A structured request bound to the chosen provider — Claude with the
-    /// user's key, or the local model through Ollama. Both answer one JSON
-    /// object for a system prompt plus one user message.
+    /// A structured request bound to Claude with the user's key. It answers
+    /// one JSON object for a system prompt plus one user message.
     typealias JSONRequester = @MainActor (_ system: String, _ user: String) async throws -> [String: Any]
 
     enum RequestPurpose {
@@ -324,9 +270,6 @@ final class CodeDocumentaryModel: ObservableObject {
         var maxTokens: Int { self == .script ? 9_000 : 1_200 }
         var claudeTimeout: TimeInterval { self == .script ? 240 : 60 }
         var claudeEffort: String { self == .script ? "high" : "medium" }
-        /// An 80B model writing 6–9K tokens can take a few minutes.
-        var ollamaTimeout: TimeInterval { self == .script ? 900 : 300 }
-        var ollamaTemperature: Double { self == .script ? 0.4 : 0.2 }
     }
 
     /// nil (with the phase already set to `.failed`) when the provider
@@ -336,8 +279,8 @@ final class CodeDocumentaryModel: ObservableObject {
         case .claude, .deepseek:
             guard let apiKey = KeychainService.anthropicAPIKey(), !apiKey.isEmpty else {
                 let message = purpose == .script
-                    ? "No Anthropic API key in Keychain. Run once in Terminal:\n\(KeychainService.setupCommand)\nOr switch Script to Local."
-                    : "No Anthropic API key in Keychain. Switch Script to Local, or add a key."
+                    ? "No Anthropic API key in Keychain. Run once in Terminal:\n\(KeychainService.setupCommand)"
+                    : "No Anthropic API key in Keychain. Add a key to ask about this film."
                 if purpose == .script { phase = .failed(message) } else { askPhase = .failed(message) }
                 return nil
             }
@@ -345,21 +288,6 @@ final class CodeDocumentaryModel: ObservableObject {
             return { system, user in
                 try await claude.requestJSON(system: system, userText: user, maxTokens: purpose.maxTokens,
                                              timeout: purpose.claudeTimeout, effort: purpose.claudeEffort)
-            }
-        case .ollama:
-            let ollama = self.ollama
-            let model = ollamaModel
-            var status: (@MainActor (String) -> Void)?
-            if purpose == .script {
-                status = { [weak self] (line: String) in self?.append(line) }
-            }
-            let temperature = purpose.ollamaTemperature
-            let timeout = purpose.ollamaTimeout
-            let maxTokens = purpose.maxTokens
-            return { system, user in
-                try await ollama.requestJSON(system: system, userText: user, model: model,
-                                             maxTokens: maxTokens, temperature: temperature,
-                                             timeout: timeout, onStatus: status)
             }
         }
     }
@@ -1489,7 +1417,6 @@ struct CodeDocumentaryView: View {
         }
         .onAppear {
             model.refreshRecent()
-            if model.scriptProvider == .ollama { model.refreshOllamaModels() }
         }
     }
 
@@ -2229,13 +2156,9 @@ struct CodeDocumentaryView: View {
                 Text("Choose a code file or written document, then pick how it should sound.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.white.opacity(0.55))
-                Text(model.scriptProvider.usesClaudeService
-                     ? "Claude writes the script · narration and animation render on this Mac · nothing else leaves it"
-                     : "\(model.scriptWriterLabel) writes the script on this Mac · narration and animation render here too · nothing leaves it · no API charge")
+                Text("Claude writes the script · narration and animation render on this Mac · nothing else leaves it")
                     .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(model.scriptProvider.usesClaudeService
-                                     ? Color.cyan.opacity(0.9)
-                                     : Color.green.opacity(0.95))
+                    .foregroundStyle(Color.cyan.opacity(0.9))
             }
         }
     }
@@ -2491,41 +2414,24 @@ struct CodeDocumentaryView: View {
         .opacity(model.phase.isRunning ? 0.55 : 1)
     }
 
-    /// Claude in the cloud, or any installed Ollama model on this Mac.
+    /// Claude in the cloud.
     private var scriptPicker: some View {
-        option("Script", icon: model.scriptProvider.usesClaudeService ? "cloud" : "desktopcomputer",
-               tint: model.scriptProvider.usesClaudeService ? .cyan : .green, maxWidth: 340) {
+        option("Script", icon: "cloud", tint: .cyan, maxWidth: 340) {
             Menu {
-                ForEach(model.ollamaChoices, id: \.self) { tag in
-                    Button {
-                        model.scriptEngine = "ollama:\(tag)"
-                    } label: {
-                        Label("Local · \(AssistantState.ollamaDisplayName(tag))",
-                              systemImage: model.scriptEngine == "ollama:\(tag)" ? "checkmark" : "desktopcomputer")
-                    }
-                }
-                Divider()
                 Button {
-                    model.scriptEngine = "claude"
+                    model.scriptProvider = .claude
                 } label: {
-                    Label("Claude · Cloud", systemImage: model.scriptProvider.usesClaudeService ? "checkmark" : "cloud")
+                    Label("Claude · Cloud", systemImage: "checkmark")
                 }
             } label: {
-                selectedOptionLabel(
-                    model.scriptProvider.usesClaudeService
-                        ? "Claude · Cloud"
-                        : "Local · \(model.scriptWriterLabel)",
-                    tint: model.scriptProvider.usesClaudeService ? .cyan : .green
-                )
+                selectedOptionLabel("Claude · Cloud", tint: .cyan)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
         }
-        .help(model.scriptProvider.usesClaudeService
-              ? "Claude Sonnet writes the script · billed to your Anthropic key"
-              : "\(model.ollamaModel) runs through Ollama on this Mac · no API charge")
+        .help("Claude Sonnet writes the script · billed to your Anthropic key")
     }
 
     private var voicePicker: some View {
