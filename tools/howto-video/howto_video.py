@@ -256,6 +256,13 @@ def build(sb, frames, audio, work_dir, out_dir):
 
     total = sum(D)
     name = sb["name"]
+    # Where each scene plays, for tools that edit the storyboard (ids: title, step1..stepN, end).
+    scene_ids = ["title"] + [f"step{i}" for i in range(1, len(sb["steps"]) + 1)] + ["end"]
+    t0, timeline = 0.0, []
+    for scene_id, d in zip(scene_ids, D):
+        timeline.append({"id": scene_id, "start": round(t0, 2), "end": round(t0 + d, 2)})
+        t0 += d
+    (out_dir / "timeline.json").write_text(json.dumps({"scenes": timeline}, indent=2))
     common = ["-c:v", "copy", "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-movflags", "+faststart"]
     silent = out_dir / f"{name}.mp4"
     run("-i", video_only, "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", f"{total}", *common, "-shortest", silent)

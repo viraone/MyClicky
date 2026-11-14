@@ -47,6 +47,8 @@ import Network
 ///                    box and send it; the Mac replies with CLAUDE_PASTE_STATUS
 ///   CLAUDE PASTE ONLY – the same, but leave the image in the chat box
 ///                    unsent so the user can type before sending
+///   TALK           – press the microphone button in the Claude desktop app;
+///                    the reply is a CLAUDE_PASTE_STATUS line.
 ///   GMAIL COMPOSE  – open a new Gmail compose window in the browser
 ///   GMAIL INBOX    – go back to the inbox list
 ///   GMAIL OPEN_LATEST – open the newest Primary-inbox email
@@ -336,6 +338,11 @@ final class RemoteControlService {
             onClaudePaste?(true)
         } else if line == "CLAUDE PASTE ONLY" {
             onClaudePaste?(false)
+        } else if line == "TALK" {
+            Task { @MainActor [weak self] in
+                let result = await ClaudeDesktopTalk.run()
+                self?.broadcast("CLAUDE_PASTE_STATUS \(result.ok ? "OK" : "FAIL")\t" + result.message.replacingOccurrences(of: "\n", with: " "))
+            }
         } else if line.hasPrefix("TAB ") {
             onTab?(String(line.dropFirst(4)))
         } else if line == "KEY ENTER" {

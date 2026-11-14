@@ -1152,6 +1152,87 @@ final class CodeDocumentaryModel: ObservableObject {
         return "Rendered. The film is up to date and the player has reloaded."
     }
 
+    /// Rebuild a how-to video whose storyboard text was edited: runs howto_video.py from the pipeline folder, makes the
+    /// new narrated video the film Peeky plays, and reloads the player.
+    func rerenderHowTo(folder: URL) async throws -> String {
+        if phase.isRunning {
+            throw NSError(domain: "CodeDocumentary", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "A film is already being made. Wait for it to finish, then try again."])
+        }
+        let script = Self.pipelineDir.appendingPathComponent("howto_video.py")
+        guard FileManager.default.fileExists(atPath: script.path) else {
+            throw NSError(domain: "CodeDocumentary", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "howto_video.py is not installed in \(Self.pipelineDir.path). Run tools/howto-video/peeky_import.py once to install it."])
+        }
+        player.pause()
+        generation += 1
+        let gen = generation
+        logLines = []
+        phase = .rendering
+        do {
+            try await runHowToPipeline(script: script, folder: folder, generation: gen)
+        } catch {
+            phase = .failed(error.localizedDescription)
+            throw error
+        }
+        guard gen == generation else { throw CancellationError() }
+        try HowToProject(folder: folder).publishRender()
+        reloadCurrentFilm()
+        phase = .idle
+        return "Rendered. The video is up to date and the player has reloaded."
+    }
+
+    private func runHowToPipeline(script: URL, folder: URL, generation gen: Int) async throws {
+        let proc = Process()
+        proc.executableURL = Self.pythonURL
+        proc.arguments = [script.path, folder.appendingPathComponent("storyboard.json").path,
+                          "--out-dir", folder.path, "--work-dir", folder.appendingPathComponent("work").path]
+        proc.currentDirectoryURL = Self.pipelineDir
+        var env = ProcessInfo.processInfo.environment
+        env["PYTHONUNBUFFERED"] = "1"
+        env["NO_COLOR"] = "1"
+        env["TERM"] = "dumb"
+        // Homebrew's ffmpeg isn't on a GUI app's PATH.
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
+        proc.environment = env
+
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = pipe
+        process = proc
+
+        let splitter = LineSplitter()
+        let lines = AsyncStream<String> { continuation in
+            pipe.fileHandleForReading.readabilityHandler = { handle in
+                let chunk = handle.availableData
+                if chunk.isEmpty {
+                    handle.readabilityHandler = nil
+                    if let tail = splitter.flush() { continuation.yield(tail) }
+                    continuation.finish()
+                    return
+                }
+                for line in splitter.feed(chunk) { continuation.yield(line) }
+            }
+        }
+
+        try proc.run()
+        var lastLine = ""
+        for await raw in lines {
+            guard gen == generation else { break }
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+            append(line)
+            lastLine = line
+        }
+        proc.waitUntilExit()
+        guard gen == generation else { return }
+        process = nil
+        if proc.terminationStatus != 0 {
+            throw NSError(domain: "CodeDocumentary", code: Int(proc.terminationStatus),
+                          userInfo: [NSLocalizedDescriptionKey: "The video tool exited with status \(proc.terminationStatus). \(lastLine)"])
+        }
+    }
+
     /// Point the player at the film it is already showing, so a re-render
     /// (same path, new MP4) reloads without losing the paused moment or the
     /// Ask conversation.
@@ -1519,13 +1600,24 @@ struct CodeDocumentaryView: View {
                         if editChat != nil {
                             editChat = nil
                         } else {
-                            editChat = DocEditChatModel(
-                                project: DocEditProject(folder: url.deletingLastPathComponent()),
-                                renderer: { [model] project in
-                                    try await model.rerender(project: project.folder, voiceOverride: project.voice())
-                                },
-                                onFilmChanged: { [model] in model.reloadCurrentFilm() }
-                            )
+                            let folder = url.deletingLastPathComponent()
+                            if HowToProject.isHowTo(folder: folder) {
+                                editChat = DocEditChatModel(
+                                    session: HowToEditSession(
+                                        project: HowToProject(folder: folder),
+                                        renderer: { [model] project in try await model.rerenderHowTo(folder: project.folder) }
+                                    ),
+                                    onFilmChanged: { [model] in model.reloadCurrentFilm() }
+                                )
+                            } else {
+                                editChat = DocEditChatModel(
+                                    project: DocEditProject(folder: folder),
+                                    renderer: { [model] project in
+                                        try await model.rerender(project: project.folder, voiceOverride: project.voice())
+                                    },
+                                    onFilmChanged: { [model] in model.reloadCurrentFilm() }
+                                )
+                            }
                         }
                     } label: {
                         Label("Edit", systemImage: "wand.and.stars")

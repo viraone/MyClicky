@@ -2,6 +2,29 @@ import Combine
 import Foundation
 import SwiftUI
 
+/// One film the chat can edit: what the model is told, the tools it gets, and the backup that Restore original uses.
+/// A new session is made for each kind of film (a Code Doc script, a how-to storyboard).
+protocol DocEditSession {
+    var systemPrompt: String { get }
+    var hasBackup: Bool { get }
+    func describe() throws -> String
+    func restoreBackup() throws
+    /// A fresh tool runner; the chat makes one for every message.
+    func makeTools() -> any AgentToolRunning
+}
+
+/// The session for a Code Doc film.
+struct DocEditProjectSession: DocEditSession {
+    let project: DocEditProject
+    let renderer: @Sendable (DocEditProject) async throws -> String
+
+    var systemPrompt: String { DocEditToolRunner.systemPrompt }
+    var hasBackup: Bool { project.hasBackup }
+    func describe() throws -> String { try project.describe() }
+    func restoreBackup() throws { try project.restoreBackup() }
+    func makeTools() -> any AgentToolRunning { DocEditToolRunner(project: project, renderer: renderer) }
+}
+
 /// Drives the "Edit with DeepSeek" panel. Each message runs one agent task
 /// over the project's tools, and every tool call is mirrored as a step line
 /// under the assistant's answer.
@@ -30,24 +53,31 @@ final class DocEditChatModel: ObservableObject {
     @Published private(set) var errorText: String?
     @Published private(set) var canRestore: Bool
 
-    private let project: DocEditProject
+    private let session: any DocEditSession
     private let makeClient: () -> any AgentModelClient
-    private let renderer: @Sendable (DocEditProject) async throws -> String
     private let onFilmChanged: () -> Void
     private var runningTask: Task<Void, Never>?
 
-    init(project: DocEditProject,
+    init(session: any DocEditSession,
          makeClient: @escaping () -> any AgentModelClient = { DeepSeekAgentClient() },
-         renderer: @escaping @Sendable (DocEditProject) async throws -> String,
          onFilmChanged: @escaping () -> Void) {
-        self.project = project
+        self.session = session
         self.makeClient = makeClient
-        self.renderer = renderer
         self.onFilmChanged = onFilmChanged
         self.messages = []
         self.busy = false
         self.errorText = nil
-        self.canRestore = project.hasBackup
+        self.canRestore = session.hasBackup
+    }
+
+    /// A Code Doc film: the chat edits its script and re-renders through `renderer`.
+    convenience init(project: DocEditProject,
+                     makeClient: @escaping () -> any AgentModelClient = { DeepSeekAgentClient() },
+                     renderer: @escaping @Sendable (DocEditProject) async throws -> String,
+                     onFilmChanged: @escaping () -> Void) {
+        self.init(session: DocEditProjectSession(project: project, renderer: renderer),
+                  makeClient: makeClient,
+                  onFilmChanged: onFilmChanged)
     }
 
     /// Starts one agent task for `text`, unless it is blank or one is
@@ -66,11 +96,11 @@ final class DocEditChatModel: ObservableObject {
         runningTask = Task { @MainActor [weak self] in
             guard let self else { return }
             do {
-                let film = try self.project.describe()
-                let system = DocEditToolRunner.systemPrompt + "\n\nThe film right now:\n" + film
+                let film = try self.session.describe()
+                let system = self.session.systemPrompt + "\n\nThe film right now:\n" + film
                 let loop = AgentLoop(
                     client: self.makeClient(),
-                    tools: DocEditToolRunner(project: self.project, renderer: self.renderer),
+                    tools: self.session.makeTools(),
                     system: system,
                     maxSteps: 12,
                     oneToolPerStep: true,
@@ -104,7 +134,7 @@ final class DocEditChatModel: ObservableObject {
     func restoreOriginal() {
         guard !busy else { return }
         do {
-            try project.restoreBackup()
+            try session.restoreBackup()
             canRestore = false
             messages.append(Message(role: .assistant, text: "Restored the original film.", steps: []))
             onFilmChanged()
@@ -154,14 +184,14 @@ final class DocEditChatModel: ObservableObject {
         let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         setAssistantText(assistantID, trimmed.isEmpty ? "Done." : answer)
         busy = false
-        canRestore = project.hasBackup
+        canRestore = session.hasBackup
         runningTask = nil
     }
 
     private func stopped(assistantID: UUID) {
         setAssistantText(assistantID, "Stopped.")
         busy = false
-        canRestore = project.hasBackup
+        canRestore = session.hasBackup
         runningTask = nil
     }
 
@@ -172,7 +202,7 @@ final class DocEditChatModel: ObservableObject {
         }
         errorText = error.localizedDescription
         busy = false
-        canRestore = project.hasBackup
+        canRestore = session.hasBackup
         runningTask = nil
     }
 }

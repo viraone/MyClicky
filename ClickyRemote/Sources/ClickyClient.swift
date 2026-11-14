@@ -618,6 +618,9 @@ final class ClickyClient: ObservableObject {
     /// With `autoSend` the Mac also presses Return; without it the picture is
     /// left in the chat box for the user to add a message and send.
     func claudePaste(autoSend: Bool) { send(autoSend ? "CLAUDE PASTE" : "CLAUDE PASTE ONLY") }
+    /// TALK: the Mac presses the microphone button in the Claude desktop app
+    /// (tap again to stop). The reply arrives as a CLAUDE_PASTE_STATUS line.
+    func talk() { send("TALK") }
     func gmail(_ action: String) { send("GMAIL \(action)") }
     /// Peeky Video: transport, dial nudges and the editing buttons.
     func video(_ action: String) { send("VIDEO \(action)") }
