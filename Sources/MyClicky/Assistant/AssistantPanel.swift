@@ -148,21 +148,14 @@ enum AssistantTab: String, CaseIterable {
 
 enum CodeAIProvider: String, CaseIterable {
     case claude
-    case ollama
     case deepseek
 
     var label: String {
         switch self {
         case .claude: return "Claude"
-        case .ollama: return "Local"
         case .deepseek: return "DeepSeek"
         }
     }
-
-    /// Whether this path uses the Claude service. DeepSeek is only wired
-    /// into the Agent tab so far; Code and Doc fall back to Claude rather
-    /// than inventing a new behavior.
-    var usesClaudeService: Bool { self != .ollama }
 }
 
 /// One line of the Peeky Code tab's conversation.
@@ -697,7 +690,6 @@ final class AssistantState: ObservableObject {
     private func invalidateCodeAnswerCaches() {
         codeLinkedProseCache.removeAll()
         codeLocateCache.removeAll()
-        onCodeContextChanged?()
     }
 
     /// Where a code block from an answer belongs — free, from the bundle.
@@ -777,9 +769,9 @@ final class AssistantState: ObservableObject {
     /// every code question until removed. Listed by name only.
     @Published var codeImages: [AskAttachment] = []
     static let maxCodeImages = 5
-    /// Only the Claude service sends images with code questions; the Local
-    /// path is text-only, and DeepSeek falls back to Claude here.
-    var codeAcceptsImages: Bool { codeAIProvider.usesClaudeService }
+    /// Pictures ride along with every code question; the Claude service
+    /// sends them.
+    var codeAcceptsImages: Bool { true }
     /// Estimated dollars spent on code questions since install, from the
     /// token counts each answer reports. Persisted so it survives relaunch.
     @Published var codeSpentUSD: Double = UserDefaults.standard.double(forKey: codeSpentKey) {
@@ -790,45 +782,13 @@ final class AssistantState: ObservableObject {
     /// or before the first fetch. When present it replaces the estimate.
     @Published var codeLiveCost: AnthropicService.LiveCost?
     static let codeProviderKey = "peeky.code.provider"
-    static let codeOllamaModelKey = "peeky.code.ollamaModel"
-    static let fastOllamaModel = "qwen3-coder:30b"
-    /// Menu and pill names for local models. Tags people recognise get the
-    /// name they use for them; anything else shows its Ollama tag, minus a
-    /// bare ":latest", so a freshly pulled model is still readable.
-    static func ollamaDisplayName(_ tag: String) -> String {
-        let parts = tag.split(separator: ":", maxSplits: 1).map(String.init)
-        let family = parts[0], variant = parts.count > 1 ? parts[1] : "latest"
-        switch (family, variant) {
-        case ("qwen3-coder", "30b"): return "Qwen3-Coder 30B"
-        case ("qwen3-coder-next", _): return "Qwen3-Coder-Next 80B"
-        case ("qwen3.6", "35b-a3b"): return "Qwen3.6 35B-A3B"
-        case ("qwen3.6", "27b"): return "Qwen3.6 27B"
-        case ("gpt-oss", "20b"): return "GPT-OSS 20B"
-        case ("gpt-oss", "120b"): return "GPT-OSS 120B"
-        default: return variant == "latest" ? family : tag
-        }
-    }
     @Published var codeAIProvider = CodeAIProvider(
         rawValue: UserDefaults.standard.string(forKey: codeProviderKey) ?? ""
     ) ?? .claude {
         didSet {
             UserDefaults.standard.set(codeAIProvider.rawValue, forKey: Self.codeProviderKey)
-            if codeAIProvider == .ollama, !codeImages.isEmpty {
-                let n = codeImages.count
-                codeImages.removeAll()
-                logCode(.status, "Removed \(n) attached image\(n == 1 ? "" : "s") — the local model is text-only. Switch to Claude to attach images.")
-            }
-            onCodeProviderChanged?(codeAIProvider)
         }
     }
-    @Published var codeOllamaModel = AssistantState.initialOllamaModel(forKey: codeOllamaModelKey) {
-        didSet {
-            UserDefaults.standard.set(codeOllamaModel, forKey: Self.codeOllamaModelKey)
-            if oldValue != codeOllamaModel { onCodeModelChanged?(oldValue, codeOllamaModel) }
-        }
-    }
-    @Published var codeOllamaModels: [String] = []
-    @Published var codeOllamaStatus: String?
 
     func logCode(_ kind: CodeLogEntry.Kind, _ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -980,36 +940,14 @@ final class AssistantState: ObservableObject {
     @Published var askAttachments: [AskAttachment] = []
     @Published var askAttachmentsCollapsed = false
     static let askProviderKey = "peeky.ask.provider"
-    static let askOllamaModelKey = "peeky.ask.ollamaModel"
     @Published var askAIProvider = CodeAIProvider(
         rawValue: UserDefaults.standard.string(forKey: askProviderKey) ?? ""
     ) ?? .claude {
         didSet {
             UserDefaults.standard.set(askAIProvider.rawValue, forKey: Self.askProviderKey)
-            onAskProviderChanged?(askAIProvider)
         }
     }
-    @Published var askOllamaModel = AssistantState.initialOllamaModel(forKey: askOllamaModelKey) {
-        didSet {
-            UserDefaults.standard.set(askOllamaModel, forKey: Self.askOllamaModelKey)
-            if oldValue != askOllamaModel { onAskModelChanged?(oldValue, askOllamaModel) }
-        }
-    }
-    @Published var askOllamaModels: [String] = []
-    @Published var askOllamaStatus: String?
-
-    static func initialOllamaModel(forKey key: String, defaults: UserDefaults = .standard) -> String {
-        let migrationKey = "\(key).fastDefaultV1"
-        let saved = defaults.string(forKey: key)
-        guard !defaults.bool(forKey: migrationKey) else { return saved ?? fastOllamaModel }
-        defaults.set(true, forKey: migrationKey)
-        if saved == "qwen3-coder-next" || saved == "qwen3-coder-next:latest" {
-            defaults.set(fastOllamaModel, forKey: key)
-            return fastOllamaModel
-        }
-        return saved ?? fastOllamaModel
-    }
-    var askAcceptsImages: Bool { askAIProvider == .claude }
+    var askAcceptsImages: Bool { true }
     /// Every answered question, newest first — survives closing Peeky.
     @Published var askHistory: [AskHistoryEntry] = []
     /// The Ask tab is showing the History list instead of the current Q&A.
@@ -1095,9 +1033,6 @@ final class AssistantState: ObservableObject {
     /// Files dropped on, or pasted into, the Ask tab.
     var onDropIntoAsk: (([URL]) -> Void)?
     var onPasteIntoAsk: (() -> Void)?
-    var onAskProviderChanged: ((CodeAIProvider) -> Void)?
-    var onAskModelChanged: ((_ from: String, _ to: String) -> Void)?
-    var onRefreshAskOllamaModels: (() -> Void)?
     /// Peeky Code: a folder or files dropped or picked for the project,
     /// re-reading it from disk after edits, letting it go, and asking.
     var onDropIntoCode: (([URL]) -> Void)?
@@ -1112,13 +1047,6 @@ final class AssistantState: ObservableObject {
     var onLSPDefinition: ((String, Int, String) -> Void)?
     /// Badge click: stop the language server (keep the project) or start it again.
     var onToggleLSP: (() -> Void)?
-    var onCodeProviderChanged: ((CodeAIProvider) -> Void)?
-    /// The project, focused file or saved edits changed — what a local
-    /// question would send is different now.
-    var onCodeContextChanged: (() -> Void)?
-    /// (previous model, new model) — the previous one can be let go of.
-    var onCodeModelChanged: ((_ from: String, _ to: String) -> Void)?
-    var onRefreshOllamaModels: (() -> Void)?
     /// Put a code block from an answer into the focused file. `find` is the
     /// block that preceded it in the answer, if any — the code to replace.
     var onApplyCodeBlock: ((_ code: String, _ find: String?, _ path: String) -> Void)?
@@ -3278,10 +3206,7 @@ struct AssistantPanelView: View {
                         Text(codeSkippedLine(project))
                     }
                     Spacer(minLength: 12)
-                    if state.codeAIProvider == .ollama {
-                        codeCostPill("Local · $0",
-                                     help: "\(state.codeOllamaModel) runs through Ollama on this Mac. No per-message API charge.")
-                    } else if let live = state.codeLiveCost {
+                    if let live = state.codeLiveCost {
                         codeCostPill(live.sinceUSD >= 0.005
                                      ? "Cost: \(codeCostString(live.settledUSD)) + \(codeCostString(live.sinceUSD)) today"
                                      : "Cost: \(codeCostString(live.settledUSD)) this month",
@@ -4629,29 +4554,6 @@ struct AssistantPanelView: View {
             } label: {
                 Label("DeepSeek (cloud)", systemImage: state.askAIProvider == .deepseek ? "checkmark" : "cloud")
             }
-            Divider()
-            Button {
-                state.askAIProvider = .ollama
-                state.askOllamaModel = AssistantState.fastOllamaModel
-            } label: {
-                Label("Qwen3-Coder 30B — Fast", systemImage:
-                    state.askAIProvider == .ollama && state.askOllamaModel == AssistantState.fastOllamaModel
-                        ? "checkmark" : "desktopcomputer")
-            }
-            ForEach(state.askOllamaModels.filter { $0 != AssistantState.fastOllamaModel }, id: \.self) { model in
-                Button {
-                    state.askAIProvider = .ollama
-                    state.askOllamaModel = model
-                } label: {
-                    Label(AssistantState.ollamaDisplayName(model), systemImage:
-                        state.askAIProvider == .ollama && state.askOllamaModel == model
-                            ? "checkmark" : "desktopcomputer")
-                }
-            }
-            Divider()
-            Button("Refresh local models") {
-                state.onRefreshAskOllamaModels?()
-            }
         } label: {
             if chip {
                 askProviderChip
@@ -4665,14 +4567,11 @@ struct AssistantPanelView: View {
         .frame(maxWidth: state.size == .half ? 180 : nil)
         .fixedSize(horizontal: state.size != .half, vertical: true)
         .help(askProviderHelp)
-        .onAppear {
-            if state.askAIProvider == .ollama { state.onRefreshAskOllamaModels?() }
-        }
     }
 
     private var askProviderMenuLabel: some View {
         HStack(spacing: 5) {
-            Image(systemName: state.askAIProvider == .ollama ? "desktopcomputer" : "cloud")
+            Image(systemName: "cloud")
                 .foregroundStyle(.white)
             Text(askProviderLabel)
                 .foregroundStyle(.white)
@@ -4685,20 +4584,9 @@ struct AssistantPanelView: View {
         .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
         .padding(.horizontal, 9)
         .padding(.vertical, 6)
-        .background(
-            Capsule().fill(
-                state.askAIProvider == .ollama
-                    ? AssistantPhase.done.color.opacity(0.35)
-                    : Color.white.opacity(0.15)
-            )
-        )
+        .background(Capsule().fill(Color.white.opacity(0.15)))
         .overlay {
-            Capsule().stroke(
-                state.askAIProvider == .ollama
-                    ? AssistantPhase.done.color.opacity(0.75)
-                    : Color.white.opacity(0.25),
-                lineWidth: 1
-            )
+            Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1)
         }
     }
 
@@ -4721,7 +4609,6 @@ struct AssistantPanelView: View {
     private var askProviderChipLabel: String {
         switch state.askAIProvider {
         case .claude: "Claude · Cloud"
-        case .ollama: AssistantState.ollamaDisplayName(state.askOllamaModel)
         case .deepseek: DeepSeekService.displayName
         }
     }
@@ -4729,7 +4616,6 @@ struct AssistantPanelView: View {
     private var askProviderLabel: String {
         switch state.askAIProvider {
         case .claude: "Claude · Cloud"
-        case .ollama: "Ollama · \(AssistantState.ollamaDisplayName(state.askOllamaModel))"
         case .deepseek: "DeepSeek · \(DeepSeekService.displayName)"
         }
     }
@@ -4738,9 +4624,6 @@ struct AssistantPanelView: View {
         switch state.askAIProvider {
         case .claude:
             return "Claude cloud API · includes the current screen and attached images"
-        case .ollama:
-            return "\(state.askOllamaModel) on this Mac · text only · no API charge"
-                + (state.askOllamaStatus.map { "\n\($0)" } ?? "")
         case .deepseek:
             return "DeepSeek cloud API · text only · no screen capture"
         }
@@ -4751,34 +4634,11 @@ struct AssistantPanelView: View {
             Button {
                 state.codeAIProvider = .claude
             } label: {
-                Label("Claude (cloud)", systemImage: state.codeAIProvider.usesClaudeService ? "checkmark" : "cloud")
-            }
-            Divider()
-            Button {
-                state.codeAIProvider = .ollama
-                state.codeOllamaModel = AssistantState.fastOllamaModel
-            } label: {
-                Label("Qwen3-Coder 30B — Fast", systemImage:
-                    state.codeAIProvider == .ollama && state.codeOllamaModel == AssistantState.fastOllamaModel
-                        ? "checkmark" : "desktopcomputer")
-            }
-            ForEach(state.codeOllamaModels.filter { $0 != AssistantState.fastOllamaModel }, id: \.self) { model in
-                Button {
-                    state.codeAIProvider = .ollama
-                    state.codeOllamaModel = model
-                } label: {
-                    Label(AssistantState.ollamaDisplayName(model), systemImage:
-                        state.codeAIProvider == .ollama && state.codeOllamaModel == model
-                            ? "checkmark" : "desktopcomputer")
-                }
-            }
-            Divider()
-            Button("Refresh local models") {
-                state.onRefreshOllamaModels?()
+                Label("Claude (cloud)", systemImage: "checkmark")
             }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: state.codeAIProvider == .ollama ? "desktopcomputer" : "cloud")
+                Image(systemName: "cloud")
                     .foregroundStyle(.white)
                 Text(codeProviderLabel)
                     .foregroundStyle(.white)
@@ -4789,38 +4649,20 @@ struct AssistantPanelView: View {
             .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
             .padding(.horizontal, 9)
             .padding(.vertical, 6)
-            .background(
-                Capsule().fill(
-                    state.codeAIProvider == .ollama
-                        ? AssistantPhase.done.color.opacity(0.35)
-                        : Color.white.opacity(0.15)
-                )
-            )
+            .background(Capsule().fill(Color.white.opacity(0.15)))
             .overlay {
-                Capsule().stroke(
-                    state.codeAIProvider == .ollama
-                        ? AssistantPhase.done.color.opacity(0.75)
-                        : Color.white.opacity(0.25),
-                    lineWidth: 1
-                )
+                Capsule().stroke(Color.white.opacity(0.25), lineWidth: 1)
             }
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help(state.codeAIProvider == .ollama
-              ? "\(state.codeOllamaModel) on this Mac · no API charge"
-                + (state.codeOllamaStatus.map { "\n\($0)" } ?? "")
-              : "Claude cloud API")
-        .onAppear {
-            if state.codeAIProvider == .ollama { state.onRefreshOllamaModels?() }
-        }
+        .help("Claude cloud API")
     }
 
     private var codeProviderLabel: String {
-        guard state.codeAIProvider == .ollama else { return "Claude · Cloud" }
-        return "Ollama · \(AssistantState.ollamaDisplayName(state.codeOllamaModel))"
+        "Claude · Cloud"
     }
 
     /// The Code tab's question box, down by the send button where a chat
