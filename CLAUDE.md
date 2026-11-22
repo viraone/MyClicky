@@ -14,9 +14,10 @@ reviews the diff, and does not read project source itself. The rules are the one
 
 **The Mac Studio is the default worker. The cloud needs a reason.** Viradeth paid about $10,000 for it and wants it
 used as much as possible; Claude's tokens and cloud DeepSeek (paid from his DeepSeek key) are the billed things. The
-worker the gateway tools call "qwen" is DeepSeek V4-Flash on the Studio (key read from a private file, never printed);
-the MacBook Qwen is retired. It sees only the files you list and reads about 400 tokens a second, so each 60 KB adds
-about 45 s before it writes.
+worker the gateway tools call "qwen" is Qwen3.8-Flash-Next on the Studio, on live trial since 2026-11-21, with DeepSeek
+V4-Flash kept there as the fallback (the one line to go back is in `.gateway.toml`; Claude does not switch models on
+its own, Viradeth decides). The key is read from a private file, never printed; the MacBook Qwen is retired. It sees
+only the files you list and reads about 400 tokens a second, so each 60 KB adds about 45 s before it writes.
 
 Follow in order, every task:
 1. Read the stack status. Studio OFF: say so, use `/pass-to-deepseek` meanwhile, never edit `.gateway.toml`.
