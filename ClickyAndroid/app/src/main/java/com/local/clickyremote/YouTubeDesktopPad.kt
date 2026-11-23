@@ -116,13 +116,14 @@ private fun ColumnScope.KeyRow(gap: Dp, content: @Composable RowScope.() -> Unit
     Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(gap), content = content)
 }
 
-/** HOME, SUBS, LATER. */
+/** HOME, SUBS, LATER, LISTS (the Playlists page). */
 @Composable
 private fun ColumnScope.ShortcutRow(client: ClickyClient, scale: Float, gap: Dp) {
     KeyRow(gap) {
         RemoteKey(client, scale, "HOME", Icons.Filled.Home, Snes.purple, "HOME")
         RemoteKey(client, scale, "SUBS", Icons.Filled.Subscriptions, Snes.purple, "SUBS")
         RemoteKey(client, scale, "LATER", Icons.Filled.WatchLater, Snes.purple, "LATER")
+        RemoteKey(client, scale, "LISTS", Icons.Filled.VideoLibrary, Snes.purple, "PLAYLISTS")
     }
 }
 
