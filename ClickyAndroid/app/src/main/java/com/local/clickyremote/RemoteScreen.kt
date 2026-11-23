@@ -7,13 +7,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -35,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -62,9 +66,11 @@ fun RemoteScreen(client: ClickyClient, prefs: SharedPreferences) {
     val pendingConfirm by client.pendingConfirm.collectAsStateWithLifecycle()
     val pendingChoice by client.pendingChoice.collectAsStateWithLifecycle()
     val unlinkedSends by client.unlinkedSends.collectAsStateWithLifecycle()
+    val youTubeDesktop by client.youTubeDesktop.collectAsStateWithLifecycle()
 
     var statusText by rememberSaveable { mutableStateOf("Ready") }
     var autoSend by rememberSaveable { mutableStateOf(prefs.getBoolean("claudePasteAutoSend", true)) }
+    var page by rememberSaveable { mutableStateOf(prefs.getString("page", "PEEKY") ?: "PEEKY") }
     var notice by remember { mutableStateOf<Notice?>(null) }
     var noticeCount by remember { mutableIntStateOf(0) }
 
@@ -122,6 +128,17 @@ fun RemoteScreen(client: ClickyClient, prefs: SharedPreferences) {
         if (unlinkedSends > 0) showNotice("Not linked to the Mac — reconnecting…", false, 2.5)
     }
 
+    // While the YOUTUBE page is showing, ask the Mac what YouTube Desktop is doing; while it is not open, ask again every 5 s.
+    val youTubeClosed = youTubeDesktop == null || youTubeDesktop?.status == "CLOSED"
+    LaunchedEffect(page, status, youTubeClosed) {
+        if (page != "YOUTUBE" || status != LinkStatus.CONNECTED) return@LaunchedEffect
+        client.youTubeDesktop("HELLO")
+        while (youTubeClosed) {
+            delay(5000)
+            client.youTubeDesktop("HELLO")
+        }
+    }
+
     // The Mac's answer to CAPTURE, ENTIRE SCREEN, CLAUDE PASTE, PEEKY CAPTURE and photos.
     LaunchedEffect(client) {
         client.commandStatus.collect { s ->
@@ -140,8 +157,19 @@ fun RemoteScreen(client: ClickyClient, prefs: SharedPreferences) {
     Box(Modifier.fillMaxSize().background(Snes.body).safeDrawingPadding().padding(12.dp)) {
         Column(Modifier.fillMaxSize()) {
             Header(linked = status == LinkStatus.CONNECTED, statusText = statusText)
+            PageTabs(page = page, onPick = {
+                page = it
+                prefs.edit().putString("page", it).apply()
+            })
             Box(Modifier.fillMaxWidth().weight(1f)) {
-                MobilePeekyPad(
+                if (page == "YOUTUBE") {
+                    YouTubeDesktopPad(
+                        client = client,
+                        state = youTubeDesktop,
+                        onStatus = { statusText = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else MobilePeekyPad(
                     client = client,
                     peekyIsOpen = peekyLayout == "STRIP" || peekyLayout == "EXPANDED",
                     autoSend = autoSend,
@@ -190,6 +218,22 @@ fun RemoteScreen(client: ClickyClient, prefs: SharedPreferences) {
         }
         notice?.let { shown ->
             NoticeToast(shown, Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp))
+        }
+    }
+}
+
+/** The tabs that switch between the remote's pages. */
+@Composable
+private fun PageTabs(page: String, onPick: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(44.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (id in listOf("PEEKY", "YOUTUBE")) {
+            val on = page == id
+            Box(
+                Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(if (on) Snes.purple else Snes.bodyDark).clickable { onPick(id) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(id, color = if (on) Color.White else Snes.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+            }
         }
     }
 }

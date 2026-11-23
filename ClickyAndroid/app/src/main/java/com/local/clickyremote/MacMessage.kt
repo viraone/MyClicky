@@ -12,6 +12,8 @@ sealed interface MacMessage {
     data class CommandStatus(val kind: Kind, val ok: Boolean, val message: String) : MacMessage {
         enum class Kind { SAVE_PHOTO, PEEKY_CAPTURE, SCREENSHOT, CLAUDE_PASTE, SHOPIFY }
     }
+    /** YTD_STATE: what the YouTube Desktop app on the Mac is doing. status is PLAYING, PAUSED, IDLE or CLOSED; times are whole seconds. */
+    data class YouTubeDesktop(val status: String, val position: Int, val duration: Int, val title: String) : MacMessage
     /** Any other non-empty line (STOP, GMAIL_UNREAD ..., DOC_STATE ..., and so on), untouched apart from trimming. */
     data class Other(val line: String) : MacMessage
 }
@@ -82,6 +84,15 @@ fun parseMacMessage(rawLine: String): MacMessage? {
         return MacMessage.PeekyLayout(rest)
     }
 
+    if (line.startsWith("YTD_STATE ")) {
+        val parts = line.substring("YTD_STATE ".length).split(" ", limit = 4)
+        val status = parts[0]
+        if (status != "PLAYING" && status != "PAUSED" && status != "IDLE" && status != "CLOSED") return null
+        val position = maxOf(0, parts.getOrNull(1)?.toIntOrNull() ?: 0)
+        val duration = maxOf(0, parts.getOrNull(2)?.toIntOrNull() ?: 0)
+        return MacMessage.YouTubeDesktop(status, position, duration, parts.getOrNull(3)?.trim() ?: "")
+    }
+
     if (line.startsWith("STATUS_QUIET ")) {
         val rest = line.substring("STATUS_QUIET ".length)
         return MacMessage.Status(rest, spoken = false)
@@ -139,4 +150,13 @@ fun parseMacMessage(rawLine: String): MacMessage? {
     }
 
     return MacMessage.Other(line)
+}
+
+/** Seconds as a clock: 65 is "1:05", 3725 is "1:02:05". */
+fun clockText(seconds: Int): String {
+    val s = maxOf(0, seconds)
+    val h = s / 3600
+    val m = (s % 3600) / 60
+    val sec = s % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
 }

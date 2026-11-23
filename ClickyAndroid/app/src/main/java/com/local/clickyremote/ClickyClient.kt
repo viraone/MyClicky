@@ -55,6 +55,9 @@ class ClickyClient(
     val currentScreen: StateFlow<Int> = _currentScreen
     private val _peekyLayout = MutableStateFlow("HIDDEN")
     val peekyLayout: StateFlow<String> = _peekyLayout
+    /** What the YouTube Desktop app on the Mac is doing; null until the Mac has said. */
+    private val _youTubeDesktop = MutableStateFlow<MacMessage.YouTubeDesktop?>(null)
+    val youTubeDesktop: StateFlow<MacMessage.YouTubeDesktop?> = _youTubeDesktop
     /** Goes up by one each time a key is pressed while the Mac is not linked. */
     private val _unlinkedSends = MutableStateFlow(0)
     val unlinkedSends: StateFlow<Int> = _unlinkedSends
@@ -236,6 +239,7 @@ class ClickyClient(
             is MacMessage.PeekyLayout -> {
                 _peekyLayout.value = m.state
             }
+            is MacMessage.YouTubeDesktop -> _youTubeDesktop.value = m
             is MacMessage.CommandStatus -> {
                 _commandStatus.tryEmit(m)
             }

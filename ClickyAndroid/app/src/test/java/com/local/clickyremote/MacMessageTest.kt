@@ -119,4 +119,26 @@ class MacMessageTest {
         assertNull(parseMacMessage(""))
         assertNull(parseMacMessage("   "))
     }
+
+    @Test
+    fun youTubeDesktopLines() {
+        assertEquals(
+            MacMessage.YouTubeDesktop("PLAYING", 12, 300, "Me at the zoo"),
+            parseMacMessage("YTD_STATE PLAYING 12 300 Me at the zoo")
+        )
+        assertEquals(MacMessage.YouTubeDesktop("IDLE", 0, 0, ""), parseMacMessage("YTD_STATE IDLE 0 0"))
+        assertEquals(MacMessage.YouTubeDesktop("CLOSED", 0, 0, ""), parseMacMessage(" YTD_STATE CLOSED 0 0 \n"))
+        assertEquals(MacMessage.YouTubeDesktop("PAUSED", 0, 19, "A  B"), parseMacMessage("YTD_STATE PAUSED x 19 A  B"))
+        assertNull(parseMacMessage("YTD_STATE DANCING 1 2 x"))
+        assertEquals(MacMessage.Other("YTD_STATE"), parseMacMessage("YTD_STATE"))
+    }
+
+    @Test
+    fun clockTexts() {
+        assertEquals("0:00", clockText(0))
+        assertEquals("1:05", clockText(65))
+        assertEquals("10:00", clockText(600))
+        assertEquals("1:02:05", clockText(3725))
+        assertEquals("0:00", clockText(-4))
+    }
 }

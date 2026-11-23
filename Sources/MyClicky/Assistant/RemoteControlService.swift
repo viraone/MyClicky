@@ -357,6 +357,9 @@ final class RemoteControlService {
             onSpotify?(String(line.dropFirst(8)))
         } else if line.hasPrefix("YOUTUBE ") {
             onYouTube?(String(line.dropFirst(8)))
+        } else if line.hasPrefix("YTD ") {
+            // The YouTube Desktop app (not the browser): passed on over its local socket; replies are YTD_STATE lines.
+            YouTubeDesktopLink.shared.handle(String(line.dropFirst(4))) { [weak self] reply in self?.broadcast(reply) }
         } else if line.hasPrefix("KEYNOTE ") {
             onKeynote?(String(line.dropFirst(8)).trimmingCharacters(in: .whitespaces))
         } else if line.hasPrefix("CLASSREC ") {
