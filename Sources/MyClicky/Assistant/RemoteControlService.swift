@@ -264,6 +264,11 @@ final class RemoteControlService {
         "SHOPIFY_TABLE_NONE \(section)"
     }
 
+    private func reportQwenPaste(send: Bool) async {
+        let result = await QwenChatPaste.run(send: send)
+        broadcast("QWEN_PASTE_STATUS \(result.ok ? "OK" : "FAIL")\t" + result.message.replacingOccurrences(of: "\n", with: " "))
+    }
+
     /// Sends a line to every connected phone (e.g. "STOP" to end recording).
     func broadcast(_ line: String) {
         let data = Data((line + "\n").utf8)
@@ -339,9 +344,9 @@ final class RemoteControlService {
         } else if line == "CLAUDE PASTE ONLY" {
             onClaudePaste?(false)
         } else if line == "QWEN PASTE" {
-            Task { await QwenChatPaste.run(send: true) }
+            Task { await reportQwenPaste(send: true) }
         } else if line == "QWEN PASTE ONLY" {
-            Task { await QwenChatPaste.run(send: false) }
+            Task { await reportQwenPaste(send: false) }
         } else if line == "TALK" {
             Task { @MainActor [weak self] in
                 let result = await ClaudeDesktopTalk.run()

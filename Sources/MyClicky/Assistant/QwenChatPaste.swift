@@ -29,7 +29,8 @@ enum QwenChatPaste {
         guard ClaudeDesktopPaste.clipboardHasImage() else {
             return fail("No image on the Mac clipboard — tap CAPTURE or ENTIRE SCREEN first")
         }
-        guard BrowserTabReader.selectTab(urlContains: "qwen") != nil else {
+        guard BrowserTabReader.selectTab(urlContains: "qwen") != nil
+                || selectQwenTabByTitle() else {
             return fail("No Qwen chat tab open in Chrome — open it first")
         }
         guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").first else {
@@ -69,6 +70,34 @@ enum QwenChatPaste {
         KeyboardTyper.press(KeyboardTyper.returnKey)
         ActivityLog.recordAction("qwen-paste", ["sent": "yes"])
         return Result(ok: true, message: "Image sent to the Qwen chat")
+    }
+
+    /// The Qwen chat viewer is served from a local port whose URL carries no
+    /// "qwen", so the tab title ("Qwen chat viewer") is the stable match.
+    private static func selectQwenTabByTitle() -> Bool {
+        let script = """
+            tell application "Google Chrome"
+                repeat with w in windows
+                    try
+                        set i to 0
+                        repeat with t in tabs of w
+                            set i to i + 1
+                            set tl to title of t
+                            if tl contains "Qwen" or tl contains "qwen" then
+                                set active tab index of w to i
+                                set minimized of w to false
+                                set index of w to 1
+                                return "1"
+                            end if
+                        end repeat
+                    end try
+                end repeat
+            end tell
+            return ""
+            """
+        var error: NSDictionary?
+        let out = NSAppleScript(source: script)?.executeAndReturnError(&error)
+        return out?.stringValue == "1"
     }
 
     private static func fail(_ message: String) -> Result {

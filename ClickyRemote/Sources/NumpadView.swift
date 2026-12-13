@@ -192,6 +192,10 @@ struct NumpadView: View {
                 showNotice(ok ? "Added to VIRADETH_RESUME on your Desktop" : message,
                            ok: ok, seconds: ok ? 2.4 : 3.5)
             }
+            client.onQwenPasteStatus = { message, ok in
+                statusText = (ok ? "✓ " : "⚠︎ ") + message
+                showNotice(message, ok: ok, seconds: ok ? 2.4 : 3.5)
+            }
             // CLAUDE PASTE: the Mac reports whether the picture was sent, or why
             // it wasn't (no image yet, Claude not found, …).
             client.onClaudePasteStatus = { message, ok in
@@ -1121,6 +1125,8 @@ struct NumpadView: View {
                 key("talk", label: "TALK", icon: "mic.fill", tint: Snes.red, lit: true,
                     h: keyH, w: geo.size.width)
                     .accessibilityLabel("Talk to Claude on the Mac")
+                    .disabled(true)
+                    .opacity(0.35)
             }
             .padding(.top, topInset)
         }

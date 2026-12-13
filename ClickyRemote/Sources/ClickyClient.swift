@@ -43,6 +43,8 @@ final class ClickyClient: ObservableObject {
     @Published var shopifyTableNone: Set<String> = []
     /// Outcome of the last SAVE_PHOTO command as reported by the Mac.
     var onSavePhotoStatus: ((_ message: String, _ ok: Bool) -> Void)?
+    /// Result of the last QWEN PASTE command as reported by the Mac.
+    var onQwenPasteStatus: ((_ message: String, _ ok: Bool) -> Void)?
     /// Outcome of the last SCREENSHOT CHROME command as reported by the Mac.
     /// Shown as a toast rather than spoken.
     var onScreenshotStatus: ((_ message: String, _ ok: Bool) -> Void)?
@@ -293,6 +295,9 @@ final class ClickyClient: ObservableObject {
                         } else if line.hasPrefix("SAVE_PHOTO_STATUS ") {
                             let parts = line.dropFirst(18).split(separator: "\t", maxSplits: 1).map(String.init)
                             if parts.count == 2 { self.onSavePhotoStatus?(parts[1], parts[0] == "OK") }
+                        } else if line.hasPrefix("QWEN_PASTE_STATUS ") {
+                            let parts = line.dropFirst(18).split(separator: "\t", maxSplits: 1).map(String.init)
+                            if parts.count == 2 { self.onQwenPasteStatus?(parts[1], parts[0] == "OK") }
                         } else if line.hasPrefix("SCREENSHOT_STATUS ") {
                             let parts = line.dropFirst(18).split(separator: "\t", maxSplits: 1).map(String.init)
                             if parts.count == 2 { self.onScreenshotStatus?(parts[1], parts[0] == "OK") }
