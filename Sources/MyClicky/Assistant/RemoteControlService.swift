@@ -338,6 +338,10 @@ final class RemoteControlService {
             onClaudePaste?(true)
         } else if line == "CLAUDE PASTE ONLY" {
             onClaudePaste?(false)
+        } else if line == "QWEN PASTE" {
+            Task { await QwenChatPaste.run(send: true) }
+        } else if line == "QWEN PASTE ONLY" {
+            Task { await QwenChatPaste.run(send: false) }
         } else if line == "TALK" {
             Task { @MainActor [weak self] in
                 let result = await ClaudeDesktopTalk.run()

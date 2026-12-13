@@ -54,6 +54,7 @@ struct NumpadView: View {
     /// CLAUDE PASTE presses Return after pasting (on), or leaves the picture in
     /// Claude's chat box for the user to type with (off).
     @AppStorage("claudePasteAutoSend") private var claudePasteAutoSend = true
+    @AppStorage("qwenPasteAutoSend") private var qwenPasteAutoSend = true
     /// What the Peeky Video dial moves: the playhead, or one edge of the selected clip.
     enum JogMode: String, CaseIterable {
         case scrub = "Playhead", trimStart = "Trim start", trimEnd = "Trim end"
@@ -84,6 +85,7 @@ struct NumpadView: View {
         case shopify = "SHOPIFY"
         case youtube = "YOUTUBE"
         case keynote = "KEYNOTE"
+        case qwenChat = "QWEN CHAT VIEWER"
         /// Records the class mic that is plugged into the Mac.
         case classRec = "CLASS"
 
@@ -96,6 +98,7 @@ struct NumpadView: View {
             case .shopify: "storefront.fill"
             case .youtube: "play.rectangle.fill"
             case .keynote: "play.rectangle.on.rectangle.fill"
+            case .qwenChat: "bubble.left.and.bubble.right.fill"
             case .classRec: "waveform.circle.fill"
             }
         }
@@ -108,6 +111,7 @@ struct NumpadView: View {
             case .code: "PEEKY CODE"
             case .doc: "DOC"
             case .video: "VIDEO"
+            case .qwenChat: "QWEN CHAT"
             default: rawValue
             }
         }
@@ -121,6 +125,7 @@ struct NumpadView: View {
             case .shopify: Snes.shopify
             case .youtube: Snes.youtube
             case .keynote: Snes.keynote
+            case .qwenChat: Snes.green
             case .classRec: Snes.red
             }
         }
@@ -134,6 +139,7 @@ struct NumpadView: View {
             case .shopify: "Shopify mode — tap a section to open it in the admin tab in Chrome on your Mac"
             case .youtube: "YouTube mode — buttons control the YouTube tab open in your browser"
             case .keynote: "Keynote clicker — the ring steps through slides, the centre plays / advances, Home brings Keynote up on your Mac"
+            case .qwenChat: "Qwen Chat Viewer — empty for now; the chat will appear here once it is wired up"
             case .classRec: "Class recorder — tap the red button to record the mic plugged into your Mac, tap again to save"
             }
         }
@@ -407,6 +413,7 @@ struct NumpadView: View {
     private var wheelEntries: [String] {
         [
             RemoteMode.remote.rawValue,
+            RemoteMode.qwenChat.rawValue,
             RemoteMode.keynote.rawValue,
             RemoteMode.classRec.rawValue,
             RemoteMode.shopify.rawValue,
@@ -430,6 +437,7 @@ struct NumpadView: View {
             case .shopify: shopifyPad
             case .youtube: youtubePad
             case .keynote: keynotePad
+            case .qwenChat: qwenChatPad
             case .classRec: classRecPad
             }
         }
@@ -1049,6 +1057,89 @@ struct NumpadView: View {
             shopifyTablesPad
         } else {
             shopifyGrid
+        }
+    }
+
+    @ViewBuilder
+    private var qwenChatPad: some View {
+        GeometryReader { geo in
+            let isLandscape = geo.size.width > geo.size.height
+            let gap: CGFloat = isLandscape ? 8 : 12
+            let topInset: CGFloat = isLandscape ? 8 : 12
+            let topGap: CGFloat = isLandscape ? 8 : 6
+            let topW = (geo.size.width - topGap * 3) / 4
+            let topH: CGFloat = isLandscape ? max(56, (geo.size.height - topInset - gap * 3) / 4) : 96
+            let columnW = (geo.size.width - gap) / 2
+            let thirdW = (geo.size.width - gap * 2) / 3
+            let available = geo.size.height - topInset - gap * 3 - topH
+            let keyH = max(isLandscape ? 40 : 56, available / 3)
+            VStack(spacing: gap) {
+                HStack(spacing: topGap) {
+                    key("qwen_autosend", label: qwenPasteAutoSend ? "AUTO-SEND\nON" : "AUTO-SEND\nOFF",
+                        icon: qwenPasteAutoSend ? "return" : "keyboard",
+                        tint: qwenPasteAutoSend ? Snes.green : Snes.key, lit: true,
+                        h: topH, w: topW, compact: true) { _ in qwenPasteAutoSend.toggle() }
+                        .accessibilityLabel("Auto-send for Qwen paste")
+                        .accessibilityValue(qwenPasteAutoSend ? "On" : "Off")
+                        .accessibilityAddTraits(.isToggle)
+                    key("2", label: "CAPTURE", icon: "camera.viewfinder", tint: Snes.blue, lit: true,
+                        h: topH, w: topW, compact: true)
+                    key("entire_screen", label: "ENTIRE\nSCREEN", icon: "display",
+                        tint: Snes.purple, lit: true,
+                        h: topH, w: topW, compact: true)
+                        .accessibilityLabel("Entire screen")
+                    key("qwen_paste", label: "QWEN\nPASTE", icon: "paperplane.fill",
+                        tint: Snes.green, lit: true,
+                        h: topH, w: topW, compact: true) { _ in client.qwenPaste(autoSend: qwenPasteAutoSend) }
+                        .accessibilityLabel("Paste the clipboard image into the Qwen chat in Chrome on the Mac")
+                }
+                HStack(spacing: gap) {
+                    key("photos", label: savingToDesktop ? "SAVING…" : "PHOTOS",
+                        icon: savingToDesktop ? "arrow.up.circle.dotted" : "photo.on.rectangle.angled",
+                        tint: Snes.blue, lit: true,
+                        h: keyH, w: thirdW) { _ in desktopPhotoTapped() }
+                        .disabled(savingToDesktop)
+                    key("peeky_capture", label: "PEEKY\nCAPTURE", icon: "macwindow",
+                        tint: Snes.purple, lit: true,
+                        h: keyH, w: thirdW, compact: true)
+                        .disabled(savingToDesktop)
+                        .accessibilityLabel("Show the last photo in Peeky Capture on the Mac")
+                    key("enter", label: "ENTER", icon: "return",
+                        tint: Snes.talk, lit: true, h: keyH, w: thirdW)
+                        .accessibilityLabel("Press Enter on Mac")
+                }
+                HStack(spacing: gap) {
+                    key("camera", label: "CAMERA", icon: "camera.fill", tint: Snes.purple, lit: true,
+                        h: keyH, w: columnW) { _ in desktopCameraTapped() }
+                        .disabled(savingToDesktop)
+                    key("minimize", label: peekyIsOpen ? "COLLAPSE" : "EXPAND",
+                        icon: peekyIsOpen ? "arrow.down.right.and.arrow.up.left"
+                                          : "arrow.up.left.and.arrow.down.right",
+                        tint: Snes.green, lit: true,
+                        h: keyH, w: columnW)
+                }
+                key("talk", label: "TALK", icon: "mic.fill", tint: Snes.red, lit: true,
+                    h: keyH, w: geo.size.width)
+                    .accessibilityLabel("Talk to Claude on the Mac")
+            }
+            .padding(.top, topInset)
+        }
+        .photosPicker(isPresented: $desktopPickerShown, selection: $desktopPick,
+                      matching: .images, photoLibrary: .shared())
+        .fullScreenCover(isPresented: $desktopCameraShown) {
+            CameraCapture { image in
+                desktopCameraShown = false
+                guard let image else { return }
+                Task {
+                    let inPhotos = await CameraRoll.add(image)
+                    await sendPhotoToDesktop(image, addedToPhotos: inPhotos)
+                }
+            }
+            .ignoresSafeArea()
+        }
+        .onChange(of: desktopPick) { _, item in
+            guard let item else { return }
+            Task { await sendPhotoToDesktop(item) }
         }
     }
 
