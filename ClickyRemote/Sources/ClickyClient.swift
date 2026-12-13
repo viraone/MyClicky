@@ -624,6 +624,8 @@ final class ClickyClient: ObservableObject {
     /// left in the chat box for the user to add a message and send.
     func claudePaste(autoSend: Bool) { send(autoSend ? "CLAUDE PASTE" : "CLAUDE PASTE ONLY") }
     func qwenPaste(autoSend: Bool) { send(autoSend ? "QWEN PASTE" : "QWEN PASTE ONLY") }
+    /// QWEN SHOW: brings the Qwen chat tab in Chrome to the front, without pasting.
+    func qwenShow() { send("QWEN SHOW") }
     /// TALK: the Mac presses the microphone button in the Claude desktop app
     /// (tap again to stop). The reply arrives as a CLAUDE_PASTE_STATUS line.
     func talk() { send("TALK") }

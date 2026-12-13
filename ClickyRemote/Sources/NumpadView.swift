@@ -643,6 +643,9 @@ struct NumpadView: View {
                 client.tab("DOC")
                 client.setDocumentaryReadout(documentaryReadoutEnabled)
             }
+            if newMode == .qwenChat {
+                client.qwenShow()
+            }
         }
 
         guard recorder.isListening, newMode == .code || mode == .code || newMode == .doc || mode == .doc else {

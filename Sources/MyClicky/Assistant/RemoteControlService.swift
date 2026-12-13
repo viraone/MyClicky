@@ -266,7 +266,13 @@ final class RemoteControlService {
 
     private func reportQwenPaste(send: Bool) async {
         let result = await QwenChatPaste.run(send: send)
-        broadcast("QWEN_PASTE_STATUS \(result.ok ? "OK" : "FAIL")\t" + result.message.replacingOccurrences(of: "\n", with: " "))
+        broadcast(QwenChatPaste.statusLine(ok: result.ok, message: result.message))
+        Task { @MainActor in
+            ToastController.shared.show(result.message,
+                                        icon: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                                        tint: result.ok ? .green : .red,
+                                        duration: result.ok ? 2.4 : 3.5)
+        }
     }
 
     /// Sends a line to every connected phone (e.g. "STOP" to end recording).
@@ -347,6 +353,8 @@ final class RemoteControlService {
             Task { await reportQwenPaste(send: true) }
         } else if line == "QWEN PASTE ONLY" {
             Task { await reportQwenPaste(send: false) }
+        } else if line == "QWEN SHOW" {
+            Task { await QwenChatPaste.surfaceTab() }
         } else if line == "TALK" {
             Task { @MainActor [weak self] in
                 let result = await ClaudeDesktopTalk.run()

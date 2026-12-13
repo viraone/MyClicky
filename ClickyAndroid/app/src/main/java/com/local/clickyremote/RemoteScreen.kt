@@ -70,6 +70,7 @@ fun RemoteScreen(client: ClickyClient, prefs: SharedPreferences) {
 
     var statusText by rememberSaveable { mutableStateOf("Ready") }
     var autoSend by rememberSaveable { mutableStateOf(prefs.getBoolean("claudePasteAutoSend", true)) }
+    var qwenAutoSend by rememberSaveable { mutableStateOf(true) }
     var page by rememberSaveable { mutableStateOf(prefs.getString("page", "PEEKY") ?: "PEEKY") }
     var notice by remember { mutableStateOf<Notice?>(null) }
     var noticeCount by remember { mutableIntStateOf(0) }
@@ -169,6 +170,32 @@ fun RemoteScreen(client: ClickyClient, prefs: SharedPreferences) {
                         onStatus = { statusText = it },
                         modifier = Modifier.fillMaxSize(),
                     )
+                } else if (page == "QWEN CHAT VIEWER") {
+                    QwenChatPad(
+                        client = client,
+                        peekyIsOpen = peekyLayout == "STRIP" || peekyLayout == "EXPANDED",
+                        autoSend = qwenAutoSend,
+                        onAutoSendChange = { qwenAutoSend = it },
+                        saving = saving,
+                        onPhotos = {
+                            try {
+                                pickPhoto.launch("image/*")
+                            } catch (e: Exception) {
+                                showNotice("No photo app found on this tablet", false, 2.5)
+                            }
+                        },
+                        onCamera = {
+                            try {
+                                val uri = PhotoSender.newCameraUri(context)
+                                cameraUri = uri
+                                takePhoto.launch(uri)
+                            } catch (e: Exception) {
+                                statusText = "No camera available on this device"
+                            }
+                        },
+                        onStatus = { statusText = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 } else MobilePeekyPad(
                     client = client,
                     peekyIsOpen = peekyLayout == "STRIP" || peekyLayout == "EXPANDED",
@@ -226,7 +253,7 @@ fun RemoteScreen(client: ClickyClient, prefs: SharedPreferences) {
 @Composable
 private fun PageTabs(page: String, onPick: (String) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 8.dp).height(44.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (id in listOf("PEEKY", "YOUTUBE")) {
+        for (id in listOf("PEEKY", "YOUTUBE", "QWEN CHAT VIEWER")) {
             val on = page == id
             Box(
                 Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(if (on) Snes.purple else Snes.bodyDark).clickable { onPick(id) },

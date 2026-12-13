@@ -16,6 +16,14 @@ enum QwenChatPaste {
 
     private static var inFlight = false
 
+    /// Debug switch: paste into the chat box but never send. Enable with `defaults write com.local.MyClicky QwenPasteDryRun -bool true`.
+    private static var dryRun: Bool { UserDefaults.standard.bool(forKey: "QwenPasteDryRun") }
+
+    /// The status line the Mac broadcasts after a Qwen paste.
+    nonisolated static func statusLine(ok: Bool, message: String) -> String {
+        return "QWEN_PASTE_STATUS \(ok ? "OK" : "FAIL")\t" + message.replacingOccurrences(of: "\n", with: " ")
+    }
+
     static func run(send: Bool = true) async -> Result {
         guard !inFlight else {
             return fail("Already pasting into the Qwen chat — give it a moment")
@@ -60,6 +68,11 @@ enum QwenChatPaste {
         KeyboardTyper.press(KeyboardTyper.vKey, flags: .maskCommand)
         try? await Task.sleep(for: .milliseconds(600))
 
+        if dryRun {
+            ActivityLog.recordAction("qwen-paste", ["dryRun": "yes"])
+            return Result(ok: true, message: "Dry run: pasted the image into the Qwen chat box, nothing sent")
+        }
+
         if !send {
             ActivityLog.recordAction("qwen-paste", ["sent": "no"])
             return Result(ok: true, message: "Image pasted into the Qwen chat — type your message, then send it")
@@ -70,6 +83,15 @@ enum QwenChatPaste {
         KeyboardTyper.press(KeyboardTyper.returnKey)
         ActivityLog.recordAction("qwen-paste", ["sent": "yes"])
         return Result(ok: true, message: "Image sent to the Qwen chat")
+    }
+
+    /// Brings the Qwen chat tab in Chrome to the front without pasting anything.
+    static func surfaceTab() async -> Bool {
+        guard BrowserTabReader.selectTab(urlContains: "qwen") != nil
+                || selectQwenTabByTitle() else { return false }
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.Chrome").first else { return false }
+        app.activate(options: [.activateAllWindows])
+        return await waitFor(seconds: 4, { isFrontmostChrome() ? true : nil }) != nil
     }
 
     /// The Qwen chat viewer is served from a local port whose URL carries no
