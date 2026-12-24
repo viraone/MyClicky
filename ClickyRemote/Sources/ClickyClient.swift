@@ -53,6 +53,9 @@ final class ClickyClient: ObservableObject {
     /// Outcome of the last CLAUDE PASTE command as reported by the Mac:
     /// the clipboard image sent into the Claude desktop app, or why not.
     var onClaudePasteStatus: ((_ message: String, _ ok: Bool) -> Void)?
+    /// Outcome of the last COPY AI CHAT command as reported by the Mac: the
+    /// newest NoCap Edit reply is on the Mac clipboard, or why it is not.
+    var onCopyAIChatStatus: ((_ message: String, _ ok: Bool) -> Void)?
     /// Whether the browser window playing YouTube is currently minimized —
     /// drives the Collapse/Expand label on the YouTube pad.
     @Published var youtubeCollapsed = false
@@ -309,6 +312,9 @@ final class ClickyClient: ObservableObject {
                         } else if line.hasPrefix("CLAUDE_PASTE_STATUS ") {
                             let parts = line.dropFirst(20).split(separator: "\t", maxSplits: 1).map(String.init)
                             if parts.count == 2 { self.onClaudePasteStatus?(parts[1], parts[0] == "OK") }
+                        } else if line.hasPrefix("COPY_AI_CHAT_STATUS ") {
+                            let parts = line.dropFirst(20).split(separator: "\t", maxSplits: 1).map(String.init)
+                            if parts.count == 2 { self.onCopyAIChatStatus?(parts[1], parts[0] == "OK") }
                         } else if line.hasPrefix("SCREENS ") {
                             let parts = line.dropFirst(8).split(separator: " ").compactMap { Int($0) }
                             if parts.count == 2 {
@@ -629,6 +635,10 @@ final class ClickyClient: ObservableObject {
     /// With `autoSend` the Mac also presses Return; without it the picture is
     /// left in the chat box for the user to add a message and send.
     func claudePaste(autoSend: Bool) { send(autoSend ? "CLAUDE PASTE" : "CLAUDE PASTE ONLY") }
+    /// COPY AI CHAT: the Mac presses "Copy reply" under the newest AI reply in
+    /// the NoCap Edit app, leaving it on the Mac clipboard. The reply arrives
+    /// as a COPY_AI_CHAT_STATUS line.
+    func copyAIChat() { send("COPY AI CHAT") }
     func qwenPaste(autoSend: Bool) { send(autoSend ? "QWEN PASTE" : "QWEN PASTE ONLY") }
     /// QWEN SHOW: brings the Qwen chat tab in Chrome to the front, without pasting.
     func qwenShow() { send("QWEN SHOW") }

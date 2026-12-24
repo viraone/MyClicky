@@ -94,6 +94,38 @@ final class ClaudeDesktopPasteTests: XCTestCase {
         XCTAssertFalse(ClaudeDesktopPaste.clipboardHasImage(board))
     }
 
+    func testTextOnlyClipboardGivesItsText() {
+        // COPY AI CHAT leaves plain text.
+        let board = privatePasteboard()
+        board.clearContents()
+        board.setString("Moved to 0:20.", forType: .string)
+        XCTAssertEqual(ClaudeDesktopPaste.clipboardText(board), "Moved to 0:20.")
+    }
+
+    func testImageClipboardWithWordsGivesNoText() {
+        // CAPTURE writes the picture plus the dictated words: the picture wins.
+        let board = privatePasteboard()
+        board.clearContents()
+        let item = NSPasteboardItem()
+        item.setData(samplePNG(), forType: .png)
+        item.setString("these are my words", forType: .string)
+        XCTAssertTrue(board.writeObjects([item]))
+        XCTAssertNil(ClaudeDesktopPaste.clipboardText(board))
+    }
+
+    func testBlankClipboardGivesNoText() {
+        let board = privatePasteboard()
+        board.clearContents()
+        board.setString("  ", forType: .string)
+        XCTAssertNil(ClaudeDesktopPaste.clipboardText(board))
+    }
+
+    func testEmptyClipboardGivesNoText() {
+        let board = privatePasteboard()
+        board.clearContents()
+        XCTAssertNil(ClaudeDesktopPaste.clipboardText(board))
+    }
+
     // MARK: - Spotting the pasted picture
 
     func testRemoveButtonOnAnAttachedPictureIsRecognised() {

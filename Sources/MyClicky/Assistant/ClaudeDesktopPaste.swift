@@ -28,6 +28,8 @@ enum ClaudeDesktopPaste {
         /// Whether the box already has the keyboard. Then the paste goes
         /// straight in, and a click would only move the user's cursor.
         var isFocused = false
+        /// How many characters the box holds (its AXValue), 0 when unknown.
+        var textLength = 0
     }
 
     private static var inFlight = false
@@ -57,6 +59,16 @@ enum ClaudeDesktopPaste {
         return types.contains(.png) || types.contains(.tiff)
     }
 
+    /// The words to paste when the clipboard holds no picture, which is what
+    /// COPY AI CHAT leaves there. Nil for an image clipboard, and for a
+    /// clipboard with nothing but blank space.
+    nonisolated static func clipboardText(_ pasteboard: NSPasteboard = .general) -> String? {
+        guard !clipboardHasImage(pasteboard),
+              let text = pasteboard.string(forType: .string),
+              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return text
+    }
+
     /// Whether an accessibility description is Claude's "Remove <picture>"
     /// button, which appears on a draft once a pasted picture has landed.
     nonisolated static func isAttachmentRemoveButton(description: String) -> Bool {
@@ -77,8 +89,9 @@ enum ClaudeDesktopPaste {
         guard AXIsProcessTrusted() else {
             return fail("Allow Accessibility for Peeky on the Mac to paste into Claude")
         }
-        guard clipboardHasImage() else {
-            return fail("No image on the Mac clipboard — tap CAPTURE or ENTIRE SCREEN first")
+        let text = clipboardText()
+        guard clipboardHasImage() || text != nil else {
+            return fail("Nothing to paste on the Mac clipboard — tap CAPTURE, ENTIRE SCREEN or COPY AI CHAT first")
         }
         guard let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else {
             return fail("The Claude desktop app isn't installed on the Mac")
@@ -133,6 +146,9 @@ enum ClaudeDesktopPaste {
         guard isFrontmost() else {
             return fail("Claude lost focus before the paste — nothing sent")
         }
+        if let text {
+            return await pasteText(text, send: send, box: box, attachedBefore: attachedBefore, appElement: appElement)
+        }
         KeyboardTyper.press(KeyboardTyper.vKey, flags: .maskCommand)
 
         let attached = await waitFor(seconds: 5) {
@@ -179,6 +195,58 @@ enum ClaudeDesktopPaste {
 
         ActivityLog.recordAction("claude-paste", ["coldStart": coldStart ? "yes" : "no", "sent": "yes"])
         return Result(ok: true, message: "Image sent to Claude")
+    }
+
+    /// The text branch of `run`: the clipboard holds words (COPY AI CHAT), not
+    /// a picture. Short text lands in the box itself; Claude turns a long
+    /// paste into an attachment chip, so either change counts as landed.
+    private static func pasteText(_ text: String, send: Bool, box: PromptCandidate, attachedBefore: Int,
+                                  appElement: AXUIElement) async -> Result {
+        if dryRun {
+            return Result(ok: true, message: "Dry run: found Claude's chat box, did not paste the \(text.count) characters of text")
+        }
+        let lengthBefore = box.textLength
+        KeyboardTyper.press(KeyboardTyper.vKey, flags: .maskCommand)
+
+        let landed = await waitFor(seconds: 3) { () -> Bool? in
+            if attachmentCount(in: appElement) > attachedBefore { return true }
+            if let now = promptBox(in: appElement), now.textLength != lengthBefore { return true }
+            return nil
+        } != nil
+        try? await Task.sleep(for: .milliseconds(300))
+
+        if !send {
+            ActivityLog.recordAction("claude-paste", ["kind": "text", "sent": "no"])
+            return Result(ok: true, message: "Text pasted into Claude — add to it, then send it")
+        }
+
+        guard isFrontmost() else {
+            return fail("Claude lost focus after the paste — the text is in its chat box, not sent")
+        }
+        let asAttachment = attachmentCount(in: appElement) > attachedBefore
+        let lengthPasted = promptBox(in: appElement)?.textLength ?? lengthBefore
+        KeyboardTyper.press(KeyboardTyper.returnKey)
+        ActivityLog.recordAction("claude-paste", ["kind": "text", "sent": "yes"])
+
+        // The paste could not be seen in the box, so the send cannot be checked either.
+        guard landed else {
+            return Result(ok: true, message: "Pasted the text into Claude and pressed Enter")
+        }
+
+        func draftIsGone() -> Bool {
+            asAttachment
+                ? attachmentCount(in: appElement) <= attachedBefore
+                : (promptBox(in: appElement)?.textLength ?? 0) < lengthPasted
+        }
+        var sent = await waitFor(seconds: 1.5) { draftIsGone() ? true : nil } != nil
+        if !sent, isFrontmost() {
+            KeyboardTyper.press(KeyboardTyper.returnKey)
+            sent = await waitFor(seconds: 2.5) { draftIsGone() ? true : nil } != nil
+        }
+        guard sent else {
+            return fail("The text is in Claude's chat box but Return didn't send it")
+        }
+        return Result(ok: true, message: "Text sent to Claude")
     }
 
     // MARK: - Pieces
@@ -232,7 +300,8 @@ enum ClaudeDesktopPaste {
                     .compactMap { AccessibilityFinder.attribute(element, $0) as? String }
                     .joined(separator: " ")
                 let focused = (AccessibilityFinder.attribute(element, kAXFocusedAttribute) as? Bool) == true
-                candidates.append(PromptCandidate(label: label, frame: frame, isFocused: focused))
+                let length = (AccessibilityFinder.attribute(element, kAXValueAttribute) as? String)?.count ?? 0
+                candidates.append(PromptCandidate(label: label, frame: frame, isFocused: focused, textLength: length))
                 return false
             }
             if let best = pickPromptBox(candidates) { return best }

@@ -49,6 +49,9 @@ import Network
 ///                    unsent so the user can type before sending
 ///   TALK           – press the microphone button in the Claude desktop app;
 ///                    the reply is a CLAUDE_PASTE_STATUS line.
+///   COPY AI CHAT   – press "Copy reply" under the newest AI reply in the
+///                    NoCap Edit desktop app, leaving that reply on the Mac
+///                    clipboard; the Mac replies with COPY_AI_CHAT_STATUS
 ///   GMAIL COMPOSE  – open a new Gmail compose window in the browser
 ///   GMAIL INBOX    – go back to the inbox list
 ///   GMAIL OPEN_LATEST – open the newest Primary-inbox email
@@ -136,6 +139,8 @@ import Network
 ///                    CHROME command; the phone shows it as a toast, unspoken
 ///   CLAUDE_PASTE_STATUS OK|FAIL\t<message> – outcome of the last CLAUDE PASTE
 ///                    command; the phone shows it as a toast, unspoken
+///   COPY_AI_CHAT_STATUS OK|FAIL\t<message> – outcome of the last COPY AI CHAT
+///                    command; the phone shows it as a toast, unspoken
 ///   YOUTUBE_STATE COLLAPSED|EXPANDED – resulting state of the last
 ///                    YOUTUBE COLLAPSE toggle
 ///   KEYNOTE_STATE PLAYING|STOPPED – whether a slideshow is running after
@@ -201,6 +206,9 @@ final class RemoteControlService {
     /// `CLAUDE PASTE` (send: true) / `CLAUDE PASTE ONLY` (send: false): paste the
     /// clipboard image into the Claude desktop app, and press Return only if `send`.
     var onClaudePaste: ((_ send: Bool) -> Void)?
+    /// `COPY AI CHAT`. Left nil, the service runs `NoCapEditCopy` itself and
+    /// reports the result; tests set it to observe the command instead.
+    var onCopyAIChat: (() -> Void)?
     var onAsk: ((String) -> Void)?
     var onDictate: ((String) -> Void)?
     var onPartial: ((String) -> Void)?
@@ -268,6 +276,17 @@ final class RemoteControlService {
     private func reportQwenPaste(send: Bool) async {
         let result = await QwenChatPaste.run(send: send)
         broadcast(QwenChatPaste.statusLine(ok: result.ok, message: result.message))
+        Task { @MainActor in
+            ToastController.shared.show(result.message,
+                                        icon: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                                        tint: result.ok ? .green : .red,
+                                        duration: result.ok ? 2.4 : 3.5)
+        }
+    }
+
+    private func reportCopyAIChat() async {
+        let result = await NoCapEditCopy.run()
+        broadcast(NoCapEditCopy.statusLine(ok: result.ok, message: result.message))
         Task { @MainActor in
             ToastController.shared.show(result.message,
                                         icon: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
@@ -352,6 +371,12 @@ final class RemoteControlService {
             onClaudePaste?(true)
         } else if line == "CLAUDE PASTE ONLY" {
             onClaudePaste?(false)
+        } else if line == "COPY AI CHAT" {
+            if let onCopyAIChat {
+                onCopyAIChat()
+            } else {
+                Task { await reportCopyAIChat() }
+            }
         } else if line == "QWEN PASTE" {
             Task { await reportQwenPaste(send: true) }
         } else if line == "QWEN PASTE ONLY" {

@@ -199,6 +199,12 @@ struct NumpadView: View {
                 statusText = (ok ? "✓ " : "⚠︎ ") + message
                 showNotice(message, ok: ok, seconds: ok ? 2.4 : 3.5)
             }
+            // COPY AI CHAT: the Mac says the newest NoCap Edit reply is on its
+            // clipboard, or why nothing was copied (NoCap Edit closed, no reply yet).
+            client.onCopyAIChatStatus = { message, ok in
+                statusText = (ok ? "✓ " : "⚠︎ ") + message
+                showNotice(message, ok: ok, seconds: ok ? 2.4 : 4)
+            }
             // CLAUDE PASTE: the Mac reports whether the picture was sent, or why
             // it wasn't (no image yet, Claude not found, …).
             client.onClaudePasteStatus = { message, ok in
@@ -2953,9 +2959,9 @@ struct NumpadView: View {
             let isLandscape = geo.size.width > geo.size.height
             let gap: CGFloat = isLandscape ? 8 : 12
             let topInset: CGFloat = isLandscape ? 8 : 12
-            // Four small keys across the top, then two rows of two and a full-width TALK row filling the rest of the pad.
+            // Five small keys across the top, then two rows of two and a full-width TALK row filling the rest of the pad.
             let topGap: CGFloat = isLandscape ? 8 : 6
-            let topW = (geo.size.width - topGap * 3) / 4
+            let topW = (geo.size.width - topGap * 4) / 5
             let topH: CGFloat = isLandscape ? max(56, (geo.size.height - topInset - gap * 3) / 4) : 96
             let columnW = (geo.size.width - gap) / 2
             let thirdW = (geo.size.width - gap * 2) / 3
@@ -2973,6 +2979,13 @@ struct NumpadView: View {
                         .accessibilityLabel("Auto-send for Claude paste")
                         .accessibilityValue(claudePasteAutoSend ? "On" : "Off")
                         .accessibilityAddTraits(.isToggle)
+                    // COPY AI CHAT: the Mac presses "Copy reply" under the newest
+                    // AI reply in NoCap Edit, leaving it on the Mac clipboard for
+                    // CLAUDE PASTE or ENTER.
+                    key("copy_ai_chat", label: "COPY AI\nCHAT", icon: "doc.on.doc",
+                        tint: Snes.talk, lit: true,
+                        h: topH, w: topW, compact: true)
+                        .accessibilityLabel("Copy the newest AI reply in NoCap Edit on the Mac")
                     key("2", label: "CAPTURE", icon: "camera.viewfinder", tint: Snes.blue, lit: true,
                         h: topH, w: topW, compact: true)
                     // ENTIRE SCREEN: a full-resolution PNG of the whole display
@@ -3320,11 +3333,14 @@ struct NumpadView: View {
         case "peeky_capture":
             client.peekyCapture()
             statusText = "Showing your last photo in Peeky Capture on your Mac…"
+        case "copy_ai_chat":
+            client.copyAIChat()
+            statusText = "Copying the newest AI reply in NoCap Edit on your Mac"
         case "claude_paste":
             client.claudePaste(autoSend: claudePasteAutoSend)
             statusText = claudePasteAutoSend
-                ? "Sending the clipboard image into Claude on your Mac…"
-                : "Pasting the clipboard image into Claude on your Mac — not sending it…"
+                ? "Sending the Mac clipboard into Claude…"
+                : "Pasting the Mac clipboard into Claude — not sending it…"
         case "claude_autosend":
             claudePasteAutoSend.toggle()
             statusText = claudePasteAutoSend
