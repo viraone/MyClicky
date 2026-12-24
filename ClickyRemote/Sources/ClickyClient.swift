@@ -45,6 +45,8 @@ final class ClickyClient: ObservableObject {
     var onSavePhotoStatus: ((_ message: String, _ ok: Bool) -> Void)?
     /// Result of the last QWEN PASTE command as reported by the Mac.
     var onQwenPasteStatus: ((_ message: String, _ ok: Bool) -> Void)?
+    /// Outcome of the last PEEKY_CAPTURE command as reported by the Mac.
+    var onPeekyCaptureStatus: ((_ message: String, _ ok: Bool) -> Void)?
     /// Outcome of the last SCREENSHOT CHROME command as reported by the Mac.
     /// Shown as a toast rather than spoken.
     var onScreenshotStatus: ((_ message: String, _ ok: Bool) -> Void)?
@@ -298,6 +300,9 @@ final class ClickyClient: ObservableObject {
                         } else if line.hasPrefix("QWEN_PASTE_STATUS ") {
                             let parts = line.dropFirst(18).split(separator: "\t", maxSplits: 1).map(String.init)
                             if parts.count == 2 { self.onQwenPasteStatus?(parts[1], parts[0] == "OK") }
+                        } else if line.hasPrefix("PEEKY_CAPTURE_STATUS ") {
+                            let parts = line.dropFirst(21).split(separator: "\t", maxSplits: 1).map(String.init)
+                            if parts.count == 2 { self.onPeekyCaptureStatus?(parts[1], parts[0] == "OK") }
                         } else if line.hasPrefix("SCREENSHOT_STATUS ") {
                             let parts = line.dropFirst(18).split(separator: "\t", maxSplits: 1).map(String.init)
                             if parts.count == 2 { self.onScreenshotStatus?(parts[1], parts[0] == "OK") }
@@ -619,6 +624,7 @@ final class ClickyClient: ObservableObject {
     /// Full-resolution screenshot of the whole display Chrome's front window
     /// is on, left on the Mac clipboard as a PNG.
     func entireScreen() { send("SCREENSHOT CHROME") }
+    func peekyCapture() { send("PEEKY_CAPTURE") }
     /// Sends the image on the Mac clipboard into the Claude desktop app's chat.
     /// With `autoSend` the Mac also presses Return; without it the picture is
     /// left in the chat box for the user to add a message and send.

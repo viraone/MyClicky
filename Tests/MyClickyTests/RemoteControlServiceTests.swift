@@ -130,6 +130,16 @@ final class RemoteControlServiceTests: XCTestCase {
                        "SHOPIFY_TABLE_NONE Live View")
     }
 
+    func testPeekyCaptureIsForwardedExactlyOnce() {
+        let service = RemoteControlService()
+        var captures = 0
+        service.onPeekyCapture = { captures += 1 }
+
+        service.handle("PEEKY_CAPTURE")
+
+        XCTAssertEqual(captures, 1)
+    }
+
     func testExistingTabAliasesRemainForwarded() {
         let service = RemoteControlService()
         var tabs: [String] = []

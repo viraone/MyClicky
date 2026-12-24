@@ -1408,6 +1408,12 @@ final class AssistantController {
             guard let self else { return }
             Task { await self.copyChromeScreenToClipboard() }
         }
+        remote.onPeekyCapture = { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                PhotoSaveActions.showLast(show: { self.showCapture(image: $0, url: $1) }, status: { self.remote.broadcast($0) })
+            }
+        }
         remote.onClaudePaste = { [weak self] send in
             Task { @MainActor in
                 guard let self else { return }

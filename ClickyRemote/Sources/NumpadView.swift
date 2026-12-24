@@ -35,6 +35,9 @@ struct NumpadView: View {
     /// Which target the current recording is for.
     enum RecordTarget { case ask, dictate, talk, doc }
     @State private var recordTarget: RecordTarget = .ask
+    /// The big TALK key was tapped once and waits for the second tap.
+    @State private var talkArmed = false
+    @State private var talkArmTask: Task<Void, Never>? = nil
     /// Quick-save state: send a photo straight to the Mac's Desktop.
     @State private var desktopPickerShown = false
     @State private var desktopPick: PhotosPickerItem?
@@ -205,6 +208,12 @@ struct NumpadView: View {
             // ENTIRE SCREEN: a black toast, not a spoken status — the shot is
             // already described by the key and the toast is enough.
             client.onScreenshotStatus = { message, ok in
+                statusText = (ok ? "✓ " : "⚠︎ ") + message
+                showNotice(message, ok: ok, seconds: ok ? 2.4 : 3.5)
+            }
+            // PEEKY CAPTURE: a toast saying whether the last photo is now in
+            // the Peeky Capture tab, or that there is no photo yet.
+            client.onPeekyCaptureStatus = { message, ok in
                 statusText = (ok ? "✓ " : "⚠︎ ") + message
                 showNotice(message, ok: ok, seconds: ok ? 2.4 : 3.5)
             }
@@ -1125,9 +1134,10 @@ struct NumpadView: View {
                         tint: Snes.green, lit: true,
                         h: keyH, w: columnW)
                 }
-                key("talk", label: "TALK", icon: "mic.fill", tint: Snes.red, lit: true,
-                    h: keyH, w: geo.size.width)
-                    .accessibilityLabel("Talk to Claude on the Mac")
+                key("talk", label: talkArmed ? "TAP AGAIN TO TALK" : "TALK",
+                    icon: talkArmed ? "hand.tap.fill" : "mic.fill", tint: Snes.red, lit: true,
+                    h: keyH, w: geo.size.width, action: talkKeyTapped)
+                    .accessibilityLabel(talkArmed ? "Tap again to talk to Claude on the Mac" : "Talk to Claude on the Mac")
                     .disabled(true)
                     .opacity(0.35)
             }
@@ -2948,6 +2958,7 @@ struct NumpadView: View {
             let topW = (geo.size.width - topGap * 3) / 4
             let topH: CGFloat = isLandscape ? max(56, (geo.size.height - topInset - gap * 3) / 4) : 96
             let columnW = (geo.size.width - gap) / 2
+            let thirdW = (geo.size.width - gap * 2) / 3
             let available = geo.size.height - topInset - gap * 3 - topH
             let keyH = max(isLandscape ? 40 : 56, available / 3)
             VStack(spacing: gap) {
@@ -2982,10 +2993,17 @@ struct NumpadView: View {
                     key("photos", label: savingToDesktop ? "SAVING…" : "PHOTOS",
                         icon: savingToDesktop ? "arrow.up.circle.dotted" : "photo.on.rectangle.angled",
                         tint: Snes.blue, lit: true,
-                        h: keyH, w: columnW) { _ in desktopPhotoTapped() }
+                        h: keyH, w: thirdW) { _ in desktopPhotoTapped() }
                         .disabled(savingToDesktop)
+                    // PEEKY CAPTURE: shows the photo PHOTOS (or CAMERA) last sent to
+                    // the Mac in the Peeky Capture tab of the desktop app.
+                    key("peeky_capture", label: "PEEKY\nCAPTURE", icon: "macwindow",
+                        tint: Snes.purple, lit: true,
+                        h: keyH, w: thirdW, compact: true)
+                        .disabled(savingToDesktop)
+                        .accessibilityLabel("Show the last photo in Peeky Capture on the Mac")
                     key("enter", label: "ENTER", icon: "return",
-                        tint: Snes.talk, lit: true, h: keyH, w: columnW)
+                        tint: Snes.talk, lit: true, h: keyH, w: thirdW)
                         .accessibilityLabel("Press Enter on Mac")
                 }
                 HStack(spacing: gap) {
@@ -3004,10 +3022,11 @@ struct NumpadView: View {
                 }
                 // TALK: the Mac presses the microphone button in the Claude
                 // desktop app, so a photo can be followed by a spoken question.
-                // Tap again to stop.
-                key("talk", label: "TALK", icon: "mic.fill", tint: Snes.red, lit: true,
-                    h: keyH, w: geo.size.width)
-                    .accessibilityLabel("Talk to Claude on the Mac")
+                // It takes two taps within 2 seconds, to start and to stop.
+                key("talk", label: talkArmed ? "TAP AGAIN TO TALK" : "TALK",
+                    icon: talkArmed ? "hand.tap.fill" : "mic.fill", tint: Snes.red, lit: true,
+                    h: keyH, w: geo.size.width, action: talkKeyTapped)
+                    .accessibilityLabel(talkArmed ? "Tap again to talk to Claude on the Mac" : "Talk to Claude on the Mac")
             }
             .padding(.top, topInset)
         }
@@ -3232,6 +3251,26 @@ struct NumpadView: View {
         client.respondConfirm(confirmed)
     }
 
+    /// TALK needs two taps within 2 seconds, so a stray touch does not press the Mac's microphone.
+    private func talkKeyTapped(_ id: String) {
+        talkArmTask?.cancel()
+        if talkArmed {
+            talkArmed = false
+            tapped(id)
+            return
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        talkArmed = true
+        let hint = "Tap TALK again to press the microphone on your Mac"
+        statusText = hint
+        talkArmTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            talkArmed = false
+            if statusText == hint { statusText = "TALK not pressed. Tap it twice to talk." }
+        }
+    }
+
     private func tapped(_ label: String) {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         switch label {
@@ -3278,6 +3317,9 @@ struct NumpadView: View {
                 client.tab("DICTATE")
             }
             toggleListening()
+        case "peeky_capture":
+            client.peekyCapture()
+            statusText = "Showing your last photo in Peeky Capture on your Mac…"
         case "claude_paste":
             client.claudePaste(autoSend: claudePasteAutoSend)
             statusText = claudePasteAutoSend

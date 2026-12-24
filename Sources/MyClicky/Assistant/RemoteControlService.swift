@@ -192,6 +192,7 @@ final class RemoteControlService {
     var onWhatsApp: ((String) -> Void)?
     var onShopify: ((String) -> Void)?
     var onSavePhoto: ((Data) -> Void)?
+    var onPeekyCapture: (() -> Void)?
     var onBrowserReload: (() -> Void)?
     var onCapture: (() -> Void)?
     /// `SCREENSHOT CHROME` — full-resolution PNG of the display Chrome's
@@ -345,6 +346,8 @@ final class RemoteControlService {
             onCapture?()
         } else if line == "SCREENSHOT CHROME" {
             onScreenshotChrome?()
+        } else if line == "PEEKY_CAPTURE" {
+            onPeekyCapture?()
         } else if line == "CLAUDE PASTE" {
             onClaudePaste?(true)
         } else if line == "CLAUDE PASTE ONLY" {
