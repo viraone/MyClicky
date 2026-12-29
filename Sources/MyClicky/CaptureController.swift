@@ -13,6 +13,7 @@ final class CaptureController {
     /// Dictate tab instead of the floating thumbnail.
     var onCaptured: ((NSImage, URL) -> Void)?
     var onCaptureCancelled: (() -> Void)?
+    var onCaptureFailed: ((String) -> Void)?
 
     func start() {
         hotkey.onTrigger = { [weak self] in self?.beginCapture() }
@@ -61,15 +62,16 @@ final class CaptureController {
         let url = try Self.destinationURL()
         try data.write(to: url)
         ActivityLog.recordAction(action, ["file": url.lastPathComponent])
-        if let image = NSImage(data: data) {
-            if let onCaptured {
-                // The assistant owns the clipboard (it pairs the image with dictation).
-                onCaptured(image, url)
-            } else {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.writeObjects([image])
-                preview.show(image: image, fileURL: url, on: screen)
-            }
+        guard let image = NSImage(data: data) else {
+            throw ScreenCaptureService.CaptureError.encodingFailed
+        }
+        if let onCaptured {
+            // The assistant owns the clipboard (it pairs the image with dictation).
+            onCaptured(image, url)
+        } else {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.writeObjects([image])
+            preview.show(image: image, fileURL: url, on: screen)
         }
     }
 
@@ -103,6 +105,11 @@ final class CaptureController {
         Task {
             do {
                 let candidates = try await capture.listCapturableWindows(primaryScreenHeight: primaryScreenHeight)
+                if candidates.isEmpty {
+                    self.busy = false
+                    self.onCaptureFailed?("No open windows found to capture.")
+                    return
+                }
                 windowOverlay.begin(candidates: candidates) { [weak self] picked in
                     guard let self else { return }
                     guard let picked else {
@@ -115,6 +122,7 @@ final class CaptureController {
                     let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main
                     guard let screen else {
                         self.busy = false
+                        self.onCaptureFailed?("Could not find a display for the selected window.")
                         return
                     }
 
@@ -123,13 +131,14 @@ final class CaptureController {
                             let data = try await self.capture.captureWindow(id: picked.id, scale: screen.backingScaleFactor)
                             try self.saveCapturedData(data, screen: screen, action: "capture-window")
                         } catch {
-                            // Log error or handle silently
+                            self.onCaptureFailed?("Window capture failed: \(error.localizedDescription)")
                         }
                         self.busy = false
                     }
                 }
             } catch {
                 self.busy = false
+                self.onCaptureFailed?("Could not list windows: \(error.localizedDescription)")
             }
         }
     }
@@ -143,7 +152,11 @@ final class CaptureController {
 
         let cursor = NSEvent.mouseLocation
         let screen = NSScreen.screens.first(where: { NSMouseInRect(cursor, $0.frame, false) }) ?? NSScreen.main
-        guard let screen else { return }
+        guard let screen else {
+            busy = false
+            onCaptureFailed?("Could not find a display to capture.")
+            return
+        }
 
         busy = true
         countdownOverlay.begin(seconds: seconds, on: screen) { [weak self] completed in
@@ -160,7 +173,7 @@ final class CaptureController {
                     let data = try await self.capture.captureDisplayPNG(screen: targetScreen, excludingOwnWindows: true)
                     try self.saveCapturedData(data, screen: targetScreen, action: "capture-timed")
                 } catch {
-                    // Log error or handle silently
+                    self.onCaptureFailed?("Timed capture failed: \(error.localizedDescription)")
                 }
                 self.busy = false
             }

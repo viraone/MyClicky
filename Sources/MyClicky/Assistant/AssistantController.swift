@@ -373,6 +373,9 @@ final class AssistantController {
         panel.state.clipboardChoice = .edited
         saveCurrentCaptureIntoTray()
         copyPairToClipboard(ifUnchangedSince: clipboardChangeCount)
+        if let url = panel.state.captureURL {
+            refreshCaptureHistoryOCR(for: url, image: image)
+        }
     }
 
     private func saveCaptureEdit(_ image: NSImage) -> Bool {

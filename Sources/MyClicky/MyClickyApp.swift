@@ -40,5 +40,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller?.onCaptureCancelled = { [weak self] in
             self?.assistant?.handleCaptureCancelled()
         }
+        controller?.onCaptureFailed = { [weak self] message in
+            self?.assistant?.handleCaptureFailed(message)
+        }
     }
 }

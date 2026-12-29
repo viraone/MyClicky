@@ -64,6 +64,11 @@ extension AssistantController {
         showPanel()
     }
 
+    func handleCaptureFailed(_ message: String) {
+        showPanel()
+        hud.report(message, ok: false)
+    }
+
     func recordCaptureInHistory(url: URL, kind: AssistantState.AttachmentKind, image: NSImage) {
         let existingOCR = panel.state.captureHistory.first(where: { $0.filePath == url.path })?.ocrText ?? ""
         
@@ -79,14 +84,34 @@ extension AssistantController {
         CaptureHistoryStore.save(panel.state.captureHistory)
         
         if kind != .file && existingOCR.isEmpty {
+            let path = url.path
+            let generation = panel.state.captureOCRTracker.begin(for: path)
             Task {
                 let recognized = await CaptureTextOCR.recognizeText(in: image)
-                guard !recognized.isEmpty else { return }
-                if let idx = self.panel.state.captureHistory.firstIndex(where: { $0.filePath == url.path }) {
-                    self.panel.state.captureHistory[idx].ocrText = recognized
-                    CaptureHistoryStore.save(self.panel.state.captureHistory)
-                }
+                _ = CaptureHistoryStore.applyOCRResult(
+                    recognized,
+                    for: path,
+                    generation: generation,
+                    tracker: self.panel.state.captureOCRTracker,
+                    in: &self.panel.state.captureHistory
+                )
             }
+        }
+    }
+
+    func refreshCaptureHistoryOCR(for url: URL, image: NSImage) {
+        let path = url.path
+        let generation = panel.state.captureOCRTracker.begin(for: path)
+        CaptureHistoryStore.updateOCR("", for: path, in: &panel.state.captureHistory)
+        Task {
+            let recognized = await CaptureTextOCR.recognizeText(in: image)
+            _ = CaptureHistoryStore.applyOCRResult(
+                recognized,
+                for: path,
+                generation: generation,
+                tracker: self.panel.state.captureOCRTracker,
+                in: &self.panel.state.captureHistory
+            )
         }
     }
 
@@ -101,25 +126,20 @@ extension AssistantController {
     private func copyCaptureTextToClipboard() {
         guard let image = panel.state.imageForClipboard else { return }
         panel.state.captureOCRBusy = true
-        
+        // Copy only, never stored in history: this image may be the unredacted original.
+
         Task {
             defer { self.panel.state.captureOCRBusy = false }
             let text = await CaptureTextOCR.recognizeText(in: image)
-            
+
             if text.isEmpty {
                 hud.report("No text found in capture.", ok: false)
                 return
             }
-            
+
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
-            
-            if let path = panel.state.captureURL?.path,
-               let idx = panel.state.captureHistory.firstIndex(where: { $0.filePath == path }) {
-                panel.state.captureHistory[idx].ocrText = text
-                CaptureHistoryStore.save(panel.state.captureHistory)
-            }
-            
+
             hud.report("Copied text from capture.", ok: true)
             toast.show("Copied capture text")
         }

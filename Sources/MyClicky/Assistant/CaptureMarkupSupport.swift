@@ -109,6 +109,10 @@ enum CaptureCropMath {
 enum CaptureRedactRenderer {
     private static let ciContext = CIContext(options: nil)
 
+    static func pixelBlockSize(width: CGFloat, height: CGFloat) -> CGFloat {
+        max(24, min(width, height))
+    }
+
     static func pixellatedCGImage(from source: CGImage, normalizedRect: CGRect) -> CGImage? {
         let r = CaptureCropMath.clamped(normalizedRect)
         let x = floor(r.minX * CGFloat(source.width))
@@ -121,8 +125,7 @@ enum CaptureRedactRenderer {
         }
         let ciImage = CIImage(cgImage: cropped)
         let clamped = ciImage.clampedToExtent()
-        let scale = max(10.0, min(Double(cropped.width), Double(cropped.height)) * 0.22)
-        let inputScale = scale < 10.0 ? 14.0 : scale
+        let inputScale = Double(pixelBlockSize(width: CGFloat(cropped.width), height: CGFloat(cropped.height)))
         guard let filter = CIFilter(name: "CIPixellate") else {
             return nil
         }

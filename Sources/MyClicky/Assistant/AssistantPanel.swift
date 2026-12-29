@@ -930,6 +930,7 @@ final class AssistantState: ObservableObject {
     @Published var showingCaptureHistory = false
     @Published var captureHistorySearch = ""
     @Published var captureOCRBusy = false
+    let captureOCRTracker = CaptureHistoryOCRTracker()
     /// Pictures the user dropped, pasted, or picked into the Ask tab so a
     /// question can be about them ("what's wrong in the second one?"). They
     /// ride along with every Ask until removed — captures stay on their own
