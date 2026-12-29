@@ -54,6 +54,9 @@ import Network
 ///   STACK STATUS   – ask for the stack's current state
 ///   TALK           – press the microphone button in the Claude desktop app;
 ///                    the reply is a CLAUDE_PASTE_STATUS line.
+///   COPY AI CHAT   – press "Copy reply" under the newest AI reply in the
+///                    NoCap Edit desktop app, leaving that reply on the Mac
+///                    clipboard; the Mac replies with COPY_AI_CHAT_STATUS
 ///   GMAIL COMPOSE  – open a new Gmail compose window in the browser
 ///   GMAIL INBOX    – go back to the inbox list
 ///   GMAIL OPEN_LATEST – open the newest Primary-inbox email
@@ -152,6 +155,8 @@ import Network
 ///                    desktop app (display name, empty when that chat is not
 ///                    in a known project); sent on connect and whenever it
 ///                    changes
+///   COPY_AI_CHAT_STATUS OK|FAIL\t<message> – outcome of the last COPY AI CHAT
+///                    command; the phone shows it as a toast, unspoken
 ///   YOUTUBE_STATE COLLAPSED|EXPANDED – resulting state of the last
 ///                    YOUTUBE COLLAPSE toggle
 ///   KEYNOTE_STATE PLAYING|STOPPED – whether a slideshow is running after
@@ -208,6 +213,7 @@ final class RemoteControlService {
     var onWhatsApp: ((String) -> Void)?
     var onShopify: ((String) -> Void)?
     var onSavePhoto: ((Data) -> Void)?
+    var onPeekyCapture: (() -> Void)?
     var onBrowserReload: (() -> Void)?
     var onCapture: (() -> Void)?
     /// `SCREENSHOT CHROME` — full-resolution PNG of the display Chrome's
@@ -218,6 +224,9 @@ final class RemoteControlService {
     var onClaudePaste: ((_ send: Bool) -> Void)?
     /// `STACK ON` / `STACK OFF` / `STACK STATUS` — the local coding stack.
     var onStack: ((String) -> Void)?
+    /// `COPY AI CHAT`. Left nil, the service runs `NoCapEditCopy` itself and
+    /// reports the result; tests set it to observe the command instead.
+    var onCopyAIChat: (() -> Void)?
     var onAsk: ((String) -> Void)?
     var onDictate: ((String) -> Void)?
     var onPartial: ((String) -> Void)?
@@ -280,6 +289,28 @@ final class RemoteControlService {
     /// The line the phone parses as "this page opened, but it isn't a table".
     static func shopifyTableNoneLine(for section: String) -> String {
         "SHOPIFY_TABLE_NONE \(section)"
+    }
+
+    private func reportQwenPaste(send: Bool) async {
+        let result = await QwenChatPaste.run(send: send)
+        broadcast(QwenChatPaste.statusLine(ok: result.ok, message: result.message))
+        Task { @MainActor in
+            ToastController.shared.show(result.message,
+                                        icon: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                                        tint: result.ok ? .green : .red,
+                                        duration: result.ok ? 2.4 : 3.5)
+        }
+    }
+
+    private func reportCopyAIChat() async {
+        let result = await NoCapEditCopy.run()
+        broadcast(NoCapEditCopy.statusLine(ok: result.ok, message: result.message))
+        Task { @MainActor in
+            ToastController.shared.show(result.message,
+                                        icon: result.ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                                        tint: result.ok ? .green : .red,
+                                        duration: result.ok ? 2.4 : 3.5)
+        }
     }
 
     /// Sends a line to every connected phone (e.g. "STOP" to end recording).
@@ -352,6 +383,8 @@ final class RemoteControlService {
             onCapture?()
         } else if line == "SCREENSHOT CHROME" {
             onScreenshotChrome?()
+        } else if line == "PEEKY_CAPTURE" {
+            onPeekyCapture?()
         } else if line == "CLAUDE PASTE" {
             onClaudePaste?(true)
         } else if line == "CLAUDE PASTE ONLY" {
@@ -362,6 +395,18 @@ final class RemoteControlService {
             onStack?("OFF")
         } else if line == "STACK STATUS" {
             onStack?("STATUS")
+        } else if line == "COPY AI CHAT" {
+            if let onCopyAIChat {
+                onCopyAIChat()
+            } else {
+                Task { await reportCopyAIChat() }
+            }
+        } else if line == "QWEN PASTE" {
+            Task { await reportQwenPaste(send: true) }
+        } else if line == "QWEN PASTE ONLY" {
+            Task { await reportQwenPaste(send: false) }
+        } else if line == "QWEN SHOW" {
+            Task { await QwenChatPaste.surfaceTab() }
         } else if line == "TALK" {
             Task { @MainActor [weak self] in
                 let result = await ClaudeDesktopTalk.run()
@@ -381,6 +426,9 @@ final class RemoteControlService {
             onSpotify?(String(line.dropFirst(8)))
         } else if line.hasPrefix("YOUTUBE ") {
             onYouTube?(String(line.dropFirst(8)))
+        } else if line.hasPrefix("YTD ") {
+            // The YouTube Desktop app (not the browser): passed on over its local socket; replies are YTD_STATE lines.
+            YouTubeDesktopLink.shared.handle(String(line.dropFirst(4))) { [weak self] reply in self?.broadcast(reply) }
         } else if line.hasPrefix("KEYNOTE ") {
             onKeynote?(String(line.dropFirst(8)).trimmingCharacters(in: .whitespaces))
         } else if line.hasPrefix("CLASSREC ") {

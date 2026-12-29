@@ -9,6 +9,9 @@ struct CaptureHistoryView: View {
     let onClear: () -> Void
     let onClose: () -> Void
 
+    @State private var confirmingClear = false
+    @State private var clearResetTask: Task<Void, Never>?
+
     var body: some View {
         let filtered = CaptureHistoryStore.filter(entries, query: search)
 
@@ -31,15 +34,34 @@ struct CaptureHistoryView: View {
                 )
 
                 if !entries.isEmpty {
-                    Button(action: onClear) {
-                        Text("Clear")
+                    Button(action: {
+                        if !confirmingClear {
+                            confirmingClear = true
+                            clearResetTask?.cancel()
+                            clearResetTask = Task { @MainActor in
+                                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                                guard !Task.isCancelled else { return }
+                                confirmingClear = false
+                            }
+                        } else {
+                            clearResetTask?.cancel()
+                            clearResetTask = nil
+                            confirmingClear = false
+                            onClear()
+                        }
+                    }) {
+                        Text(confirmingClear ? "Really clear?" : "Clear")
                             .font(.system(size: 12))
-                            .foregroundColor(.white.opacity(0.6))
+                            .foregroundColor(confirmingClear ? .red : .white.opacity(0.6))
                     }
                     .buttonStyle(.plain)
                 }
 
-                Button(action: onClose) {
+                Button(action: {
+                    clearResetTask?.cancel()
+                    confirmingClear = false
+                    onClose()
+                }) {
                     Text("Done")
                         .font(.system(size: 12))
                         .foregroundColor(.cyan)
@@ -72,6 +94,16 @@ struct CaptureHistoryView: View {
         }
         .padding(12)
         .background(Color.black.opacity(0.9))
+        .onDisappear {
+            clearResetTask?.cancel()
+            confirmingClear = false
+        }
+        .onChange(of: entries.isEmpty) { isEmpty in
+            if isEmpty {
+                clearResetTask?.cancel()
+                confirmingClear = false
+            }
+        }
     }
 }
 

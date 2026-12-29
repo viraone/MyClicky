@@ -7,11 +7,10 @@ import os
 
 private let log = Logger(subsystem: "MyClicky", category: "documentary")
 
-/// The Peeky Code Doc tab: pick a code file, a model writes a short
+/// The Peeky Code Doc tab: pick a code file, Claude writes a short
 /// documentary script about it, and a local Manim + Kokoro pipeline turns
-/// that into a narrated, animated MP4. The script writer is either a local
-/// model through Ollama (default — free, nothing leaves the Mac) or Claude;
-/// narration and rendering always happen on this Mac.
+/// that into a narrated, animated MP4. Narration and rendering always
+/// happen on this Mac.
 ///
 /// The pipeline lives outside the app (default `~/code-documentary`) so it
 /// can be edited and run by hand too — see `make_doc.py` there.
@@ -95,63 +94,14 @@ final class CodeDocumentaryModel: ObservableObject {
 
     // MARK: Script writer
 
-    /// Who writes the script (and answers paused-frame questions). Local is
-    /// the default: the file never leaves this Mac and there's no API charge.
-    /// Claude remains one click away for the best narration.
+    /// Who writes the script (and answers paused-frame questions).
     @Published var scriptProvider: CodeAIProvider {
         didSet {
             UserDefaults.standard.set(scriptProvider.rawValue, forKey: Self.providerKey)
-            if scriptProvider == .ollama { refreshOllamaModels() }
         }
     }
-    @Published var ollamaModel: String {
-        didSet { UserDefaults.standard.set(ollamaModel, forKey: Self.ollamaModelKey) }
-    }
-    @Published var ollamaModels: [String] = []
 
     static let providerKey = "documentaryProvider"
-    static let ollamaModelKey = "documentaryOllamaModel"
-    static let defaultOllamaModel = "qwen3-coder-next"
-
-    /// One tag for the picker: `"claude"` or `"ollama:<model>"`.
-    var scriptEngine: String {
-        get { scriptProvider.usesClaudeService ? "claude" : "ollama:\(ollamaModel)" }
-        set {
-            if newValue == "claude" {
-                scriptProvider = .claude
-            } else if newValue.hasPrefix("ollama:") {
-                ollamaModel = String(newValue.dropFirst("ollama:".count))
-                scriptProvider = .ollama
-            }
-        }
-    }
-
-    /// Models offered in the picker: the chosen one always, the default
-    /// always, then whatever Ollama has installed.
-    var ollamaChoices: [String] {
-        var out: [String] = []
-        for tag in [ollamaModel, Self.defaultOllamaModel] + ollamaModels {
-            let base = tag.hasSuffix(":latest") ? String(tag.dropLast(":latest".count)) : tag
-            if !out.contains(where: { $0 == base || $0 == tag || $0.hasPrefix("\(base):") }) { out.append(base) }
-        }
-        return out
-    }
-
-    var scriptWriterLabel: String {
-        scriptProvider.usesClaudeService ? "Claude" : AssistantState.ollamaDisplayName(ollamaModel)
-    }
-
-    let ollama = OllamaService()
-    private var ollamaRefresh: Task<Void, Never>?
-
-    func refreshOllamaModels() {
-        ollamaRefresh?.cancel()
-        ollamaRefresh = Task { [weak self] in
-            guard let self, let models = try? await self.ollama.models() else { return }
-            guard !Task.isCancelled else { return }
-            self.ollamaModels = models.filter { !$0.hasPrefix("nomic-embed") }
-        }
-    }
 
     private var process: Process?
     private var generation = 0
@@ -159,8 +109,7 @@ final class CodeDocumentaryModel: ObservableObject {
     init() {
         voice = UserDefaults.standard.string(forKey: "documentaryVoice") ?? "am_michael"
         quality = Quality(rawValue: UserDefaults.standard.string(forKey: "documentaryQuality") ?? "") ?? .high
-        scriptProvider = CodeAIProvider(rawValue: UserDefaults.standard.string(forKey: Self.providerKey) ?? "") ?? .ollama
-        ollamaModel = UserDefaults.standard.string(forKey: Self.ollamaModelKey) ?? Self.defaultOllamaModel
+        scriptProvider = CodeAIProvider(rawValue: UserDefaults.standard.string(forKey: Self.providerKey) ?? "") ?? .claude
         refreshRecent()
     }
 
@@ -268,15 +217,13 @@ final class CodeDocumentaryModel: ObservableObject {
         phase = .writingScript
         ActivityLog.recordAction("code-documentary", ["file": source.lastPathComponent,
                                                       "kind": kind.rawValue,
-                                                      "writer": scriptProvider.usesClaudeService ? "claude" : ollamaModel])
+                                                      "writer": "claude"])
 
         Task {
             do {
                 let code = try String(contentsOf: source, encoding: .utf8)
                 append("Reading \(source.lastPathComponent) (\(code.split(separator: "\n", omittingEmptySubsequences: false).count) lines)")
-                append(scriptProvider.usesClaudeService
-                       ? "Asking Claude for a documentary script…"
-                       : "Asking \(scriptWriterLabel) on this Mac for a documentary script — nothing leaves the machine…")
+                append("Asking Claude for a documentary script…")
                 var script = try await Self.writeScript(for: code, at: source, kind: kind, using: requester)
                 guard gen == generation else { return }
                 scriptTitle = script["title"] as? String
@@ -313,9 +260,8 @@ final class CodeDocumentaryModel: ObservableObject {
 
     // MARK: Provider routing
 
-    /// A structured request bound to the chosen provider — Claude with the
-    /// user's key, or the local model through Ollama. Both answer one JSON
-    /// object for a system prompt plus one user message.
+    /// A structured request bound to Claude with the user's key. It answers
+    /// one JSON object for a system prompt plus one user message.
     typealias JSONRequester = @MainActor (_ system: String, _ user: String) async throws -> [String: Any]
 
     enum RequestPurpose {
@@ -324,9 +270,6 @@ final class CodeDocumentaryModel: ObservableObject {
         var maxTokens: Int { self == .script ? 9_000 : 1_200 }
         var claudeTimeout: TimeInterval { self == .script ? 240 : 60 }
         var claudeEffort: String { self == .script ? "high" : "medium" }
-        /// An 80B model writing 6–9K tokens can take a few minutes.
-        var ollamaTimeout: TimeInterval { self == .script ? 900 : 300 }
-        var ollamaTemperature: Double { self == .script ? 0.4 : 0.2 }
     }
 
     /// nil (with the phase already set to `.failed`) when the provider
@@ -336,8 +279,8 @@ final class CodeDocumentaryModel: ObservableObject {
         case .claude, .deepseek:
             guard let apiKey = KeychainService.anthropicAPIKey(), !apiKey.isEmpty else {
                 let message = purpose == .script
-                    ? "No Anthropic API key in Keychain. Run once in Terminal:\n\(KeychainService.setupCommand)\nOr switch Script to Local."
-                    : "No Anthropic API key in Keychain. Switch Script to Local, or add a key."
+                    ? "No Anthropic API key in Keychain. Run once in Terminal:\n\(KeychainService.setupCommand)"
+                    : "No Anthropic API key in Keychain. Add a key to ask about this film."
                 if purpose == .script { phase = .failed(message) } else { askPhase = .failed(message) }
                 return nil
             }
@@ -345,21 +288,6 @@ final class CodeDocumentaryModel: ObservableObject {
             return { system, user in
                 try await claude.requestJSON(system: system, userText: user, maxTokens: purpose.maxTokens,
                                              timeout: purpose.claudeTimeout, effort: purpose.claudeEffort)
-            }
-        case .ollama:
-            let ollama = self.ollama
-            let model = ollamaModel
-            var status: (@MainActor (String) -> Void)?
-            if purpose == .script {
-                status = { [weak self] (line: String) in self?.append(line) }
-            }
-            let temperature = purpose.ollamaTemperature
-            let timeout = purpose.ollamaTimeout
-            let maxTokens = purpose.maxTokens
-            return { system, user in
-                try await ollama.requestJSON(system: system, userText: user, model: model,
-                                             maxTokens: maxTokens, temperature: temperature,
-                                             timeout: timeout, onStatus: status)
             }
         }
     }
@@ -1064,13 +992,13 @@ final class CodeDocumentaryModel: ObservableObject {
         return snapshot
     }
 
-    private func runPipeline(project: URL, generation gen: Int) async throws {
+    private func runPipeline(project: URL, generation gen: Int, voiceOverride: String? = nil) async throws {
         let proc = Process()
         proc.executableURL = Self.pythonURL
         proc.arguments = [Self.makeDocURL.path, project.path, "--quality", quality.rawValue]
         proc.currentDirectoryURL = Self.pipelineDir
         var env = ProcessInfo.processInfo.environment
-        env["KOKORO_VOICE"] = voice
+        env["KOKORO_VOICE"] = voiceOverride ?? voice
         env["PYTHONUNBUFFERED"] = "1"
         env["NO_COLOR"] = "1"
         env["TERM"] = "dumb"
@@ -1125,6 +1053,131 @@ final class CodeDocumentaryModel: ObservableObject {
             throw NSError(domain: "CodeDocumentary", code: Int(proc.terminationStatus),
                           userInfo: [NSLocalizedDescriptionKey: "Pipeline exited with status \(proc.terminationStatus). See the log."])
         }
+    }
+
+    /// Re-record and rebuild a film whose script.json narration was edited.
+    /// The caller has already deleted the audio of the scenes that changed, so
+    /// make_doc.py narrates only what is missing and rebuilds the film.
+    func rerender(project: URL, voiceOverride: String?) async throws -> String {
+        if phase.isRunning {
+            throw NSError(domain: "CodeDocumentary", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "A film is already being made. Wait for it to finish, then try again."])
+        }
+        player.pause()
+        generation += 1
+        let gen = generation
+        logLines = []
+        phase = .narrating
+        do {
+            try await runPipeline(project: project, generation: gen, voiceOverride: voiceOverride)
+        } catch {
+            phase = .failed(error.localizedDescription)
+            throw error
+        }
+        guard gen == generation else { throw CancellationError() }
+        reloadCurrentFilm()
+        phase = .idle
+        return "Rendered. The film is up to date and the player has reloaded."
+    }
+
+    /// Rebuild a how-to video whose storyboard text was edited: runs howto_video.py from the pipeline folder, makes the
+    /// new narrated video the film Peeky plays, and reloads the player.
+    func rerenderHowTo(folder: URL) async throws -> String {
+        if phase.isRunning {
+            throw NSError(domain: "CodeDocumentary", code: 1,
+                          userInfo: [NSLocalizedDescriptionKey: "A film is already being made. Wait for it to finish, then try again."])
+        }
+        let script = Self.pipelineDir.appendingPathComponent("howto_video.py")
+        guard FileManager.default.fileExists(atPath: script.path) else {
+            throw NSError(domain: "CodeDocumentary", code: 2,
+                          userInfo: [NSLocalizedDescriptionKey: "howto_video.py is not installed in \(Self.pipelineDir.path). Run tools/howto-video/peeky_import.py once to install it."])
+        }
+        player.pause()
+        generation += 1
+        let gen = generation
+        logLines = []
+        phase = .rendering
+        do {
+            try await runHowToPipeline(script: script, folder: folder, generation: gen)
+        } catch {
+            phase = .failed(error.localizedDescription)
+            throw error
+        }
+        guard gen == generation else { throw CancellationError() }
+        try HowToProject(folder: folder).publishRender()
+        reloadCurrentFilm()
+        phase = .idle
+        return "Rendered. The video is up to date and the player has reloaded."
+    }
+
+    private func runHowToPipeline(script: URL, folder: URL, generation gen: Int) async throws {
+        let proc = Process()
+        proc.executableURL = Self.pythonURL
+        proc.arguments = [script.path, folder.appendingPathComponent("storyboard.json").path,
+                          "--out-dir", folder.path, "--work-dir", folder.appendingPathComponent("work").path]
+        proc.currentDirectoryURL = Self.pipelineDir
+        var env = ProcessInfo.processInfo.environment
+        env["PYTHONUNBUFFERED"] = "1"
+        env["NO_COLOR"] = "1"
+        env["TERM"] = "dumb"
+        // Homebrew's ffmpeg isn't on a GUI app's PATH.
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + (env["PATH"] ?? "/usr/bin:/bin")
+        proc.environment = env
+
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = pipe
+        process = proc
+
+        let splitter = LineSplitter()
+        let lines = AsyncStream<String> { continuation in
+            pipe.fileHandleForReading.readabilityHandler = { handle in
+                let chunk = handle.availableData
+                if chunk.isEmpty {
+                    handle.readabilityHandler = nil
+                    if let tail = splitter.flush() { continuation.yield(tail) }
+                    continuation.finish()
+                    return
+                }
+                for line in splitter.feed(chunk) { continuation.yield(line) }
+            }
+        }
+
+        try proc.run()
+        var lastLine = ""
+        for await raw in lines {
+            guard gen == generation else { break }
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            guard !line.isEmpty else { continue }
+            append(line)
+            lastLine = line
+        }
+        proc.waitUntilExit()
+        guard gen == generation else { return }
+        process = nil
+        if proc.terminationStatus != 0 {
+            throw NSError(domain: "CodeDocumentary", code: Int(proc.terminationStatus),
+                          userInfo: [NSLocalizedDescriptionKey: "The video tool exited with status \(proc.terminationStatus). \(lastLine)"])
+        }
+    }
+
+    /// Point the player at the film it is already showing, so a re-render
+    /// (same path, new MP4) reloads without losing the paused moment or the
+    /// Ask conversation.
+    func reloadCurrentFilm() {
+        guard let url = nowPlaying else { return }
+        let savedPlayhead = playhead
+        let savedAnswers = askHistory
+        let savedPhase = askPhase
+        play(url)
+        player.pause()
+        let target = CMTime(seconds: savedPlayhead, preferredTimescale: 600)
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+        playhead = savedPlayhead
+        askHistory = savedAnswers
+        askPhase = savedPhase
+        isPlaying = false
+        publishState()
     }
 
     /// Manim logs every partial file and cache decision; none of that helps here.
@@ -1348,18 +1401,26 @@ struct CodeDocumentaryView: View {
     @State private var pendingDeletion: CodeDocumentaryModel.Recent?
     @State private var deletionError: String?
     @GestureState private var videoDrag: CGSize = .zero
+    @State private var editChat: DocEditChatModel?
 
     var body: some View {
         Group {
             if let url = model.nowPlaying {
-                playerScreen(url)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                HStack(alignment: .top, spacing: 12) {
+                    playerScreen(url)
+                    if let chat = editChat {
+                        DocEditChatView(model: chat, accent: accent, onClose: { editChat = nil })
+                            .frame(width: 380)
+                    }
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             } else {
                 setupScreen
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
         .animation(.easeInOut(duration: 0.3), value: model.nowPlaying)
+        .onChange(of: model.nowPlaying) { _, _ in editChat = nil }
         .onChange(of: model.nowPlaying) { _, url in
             if url == nil {
                 resetVideoZoom()
@@ -1437,7 +1498,6 @@ struct CodeDocumentaryView: View {
         }
         .onAppear {
             model.refreshRecent()
-            if model.scriptProvider == .ollama { model.refreshOllamaModels() }
         }
     }
 
@@ -1462,6 +1522,41 @@ struct CodeDocumentaryView: View {
                     .foregroundStyle(.white.opacity(0.9))
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if !model.phase.isRunning {
+                    Button {
+                        if editChat != nil {
+                            editChat = nil
+                        } else {
+                            let folder = url.deletingLastPathComponent()
+                            if HowToProject.isHowTo(folder: folder) {
+                                editChat = DocEditChatModel(
+                                    session: HowToEditSession(
+                                        project: HowToProject(folder: folder),
+                                        renderer: { [model] project in try await model.rerenderHowTo(folder: project.folder) }
+                                    ),
+                                    onFilmChanged: { [model] in model.reloadCurrentFilm() }
+                                )
+                            } else {
+                                editChat = DocEditChatModel(
+                                    project: DocEditProject(folder: folder),
+                                    renderer: { [model] project in
+                                        try await model.rerender(project: project.folder, voiceOverride: project.voice())
+                                    },
+                                    onFilmChanged: { [model] in model.reloadCurrentFilm() }
+                                )
+                            }
+                        }
+                    } label: {
+                        Label("Edit", systemImage: "wand.and.stars")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(accent))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Change the narration or script with DeepSeek, then re-render")
+                }
                 zoomControls
                 Button { model.startNew() } label: {
                     Label("New documentary", systemImage: "plus")
@@ -1492,6 +1587,16 @@ struct CodeDocumentaryView: View {
             }
 
             transportBar
+
+            if !model.chapters.isEmpty {
+                DocumentaryTimelineView(chapters: model.chapters,
+                                        duration: model.duration,
+                                        playhead: model.playhead,
+                                        isPlaying: model.isPlaying,
+                                        accent: accent,
+                                        film: url,
+                                        onSeek: { model.seek(to: $0) })
+            }
 
             switch model.askPhase {
             case .answered, .failed:
@@ -2143,13 +2248,9 @@ struct CodeDocumentaryView: View {
                 Text("Choose a code file or written document, then pick how it should sound.")
                     .font(.system(size: 11.5))
                     .foregroundStyle(.white.opacity(0.55))
-                Text(model.scriptProvider.usesClaudeService
-                     ? "Claude writes the script · narration and animation render on this Mac · nothing else leaves it"
-                     : "\(model.scriptWriterLabel) writes the script on this Mac · narration and animation render here too · nothing leaves it · no API charge")
+                Text("Claude writes the script · narration and animation render on this Mac · nothing else leaves it")
                     .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(model.scriptProvider.usesClaudeService
-                                     ? Color.cyan.opacity(0.9)
-                                     : Color.green.opacity(0.95))
+                    .foregroundStyle(Color.cyan.opacity(0.9))
             }
         }
     }
@@ -2405,41 +2506,24 @@ struct CodeDocumentaryView: View {
         .opacity(model.phase.isRunning ? 0.55 : 1)
     }
 
-    /// Claude in the cloud, or any installed Ollama model on this Mac.
+    /// Claude in the cloud.
     private var scriptPicker: some View {
-        option("Script", icon: model.scriptProvider.usesClaudeService ? "cloud" : "desktopcomputer",
-               tint: model.scriptProvider.usesClaudeService ? .cyan : .green, maxWidth: 340) {
+        option("Script", icon: "cloud", tint: .cyan, maxWidth: 340) {
             Menu {
-                ForEach(model.ollamaChoices, id: \.self) { tag in
-                    Button {
-                        model.scriptEngine = "ollama:\(tag)"
-                    } label: {
-                        Label("Local · \(AssistantState.ollamaDisplayName(tag))",
-                              systemImage: model.scriptEngine == "ollama:\(tag)" ? "checkmark" : "desktopcomputer")
-                    }
-                }
-                Divider()
                 Button {
-                    model.scriptEngine = "claude"
+                    model.scriptProvider = .claude
                 } label: {
-                    Label("Claude · Cloud", systemImage: model.scriptProvider.usesClaudeService ? "checkmark" : "cloud")
+                    Label("Claude · Cloud", systemImage: "checkmark")
                 }
             } label: {
-                selectedOptionLabel(
-                    model.scriptProvider.usesClaudeService
-                        ? "Claude · Cloud"
-                        : "Local · \(model.scriptWriterLabel)",
-                    tint: model.scriptProvider.usesClaudeService ? .cyan : .green
-                )
+                selectedOptionLabel("Claude · Cloud", tint: .cyan)
             }
             .menuStyle(.button)
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
         }
-        .help(model.scriptProvider.usesClaudeService
-              ? "Claude Sonnet writes the script · billed to your Anthropic key"
-              : "\(model.ollamaModel) runs through Ollama on this Mac · no API charge")
+        .help("Claude Sonnet writes the script · billed to your Anthropic key")
     }
 
     private var voicePicker: some View {

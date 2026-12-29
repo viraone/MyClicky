@@ -169,29 +169,6 @@ through npm's cache. Click the badge to switch the server off — the project an
 open file stay loaded for Q&A while the server and its node workers (≈300 MB)
 exit; click again to bring it back. The choice is remembered across launches.
 
-The provider menu beside Peeky Code's question box switches between Claude and
-a local Ollama model. Local mode starts Ollama when needed, defaults to
-`qwen3-coder:30b` (the **Fast** choice), downloads a missing model once, and
-sends project context only to `127.0.0.1`; it has no per-message API charge.
-The context window is sized to the project in steps from 8K up to the model's
-limit. Very large focused files are sent as a line-numbered beginning/end
-excerpt, keeping routine requests at 32K or less instead of paying the latency
-of a 64K or 128K cache. The project slice, focused file and unsaved edits all
-travel in the system message, so Ollama can reuse its cached prefix from one
-question to the next; Peeky warms that cache in the background as soon as a
-project loads or a file is focused, so the first question pays only for its
-answer (a 14K-token project reads in 0.1 s warm versus 11 s cold). Each answer
-ends with a timing line — `read 14K tokens in 0.1 s (cached) · wrote 312 tokens
-in 4.3 s` — so a slow reply is easy to diagnose. Once the prompt is cached the
-answer's length is the whole wait (about 60 tokens a second), so the local
-system prompt asks for brief prose — overviews in a handful of lines, code only
-when you ask for a change — rather than capping output tokens, which would
-truncate a two-block code edit. Only one local model is
-resident at a time: Peeky keeps the active model warm for 30 minutes, starts
-Ollama with a one-model limit, and picking a different model in the menu
-unloads the one you left.
-Attached images remain a Claude-only feature: in Local mode the + image item is disabled, dropped or pasted images are refused with a HUD message, and Peeky Captures go to the Capture tab. Switching to Local removes any images already attached; switch back to Claude to attach again.
-
 Click the project card to browse its files and click one to preview it
 (the caret on the preview folds it away); questions are then about that
 file. The preview is editable: type and it saves to disk about a second
@@ -208,9 +185,9 @@ buttons; when Claude gives a "current code" block followed by a
 "replacement" block, Apply swaps the first for the second in the file
 you're viewing (or rewrites the file when the block is a whole-file
 rewrite). When an answer gives only the replacement — one complete
-function, type, or method with no "current code" quote, which local models
-do often — Apply finds that definition by name in the file, matches its
-braces, and swaps it in place, re-indenting a flush-left method to fit.
+function, type, or method with no "current code" quote — Apply finds that
+definition by name in the file, matches its braces, and swaps it in place,
+re-indenting a flush-left method to fit.
 It copies the block to the clipboard instead when there's no single
 obvious spot (the name is defined twice, the block is more than one
 definition, or there's no `{…}` body to match). Cards

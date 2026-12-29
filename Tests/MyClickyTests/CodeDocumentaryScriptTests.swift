@@ -92,7 +92,7 @@ final class CodeDocumentaryScriptTests: XCTestCase {
         XCTAssertTrue(seen?.user.contains("   1| let a = 1") ?? false, "lines are numbered for the model")
         XCTAssertTrue(seen?.user.contains("Lines: 3") ?? false)
         XCTAssertEqual(script["source"] as? String, source.path)
-        XCTAssertEqual(script["title"] as? String, "THE CODE", "validate() repairs the local model's output")
+        XCTAssertEqual(script["title"] as? String, "THE CODE", "validate() repairs the model's output")
         let code = (script["scenes"] as! [[String: Any]])[1]
         XCTAssertEqual(code["lines"] as! [Int], [1, 3])
     }
@@ -135,33 +135,5 @@ final class CodeDocumentaryScriptTests: XCTestCase {
         XCTAssertEqual(model.sourceKind, .code)
         XCTAssertTrue(model.setSource(txt, kind: .code))
         XCTAssertEqual(model.sourceKind, .code, "the code card's own chooser and drop stay code, whatever the extension")
-    }
-
-    func testScriptEngineTagRoundTripsProviderAndModel() {
-        let model = CodeDocumentaryModel()
-        model.scriptEngine = "ollama:qwen3-coder:30b"
-        XCTAssertEqual(model.scriptProvider, .ollama)
-        XCTAssertEqual(model.ollamaModel, "qwen3-coder:30b")
-        XCTAssertEqual(model.scriptEngine, "ollama:qwen3-coder:30b")
-        XCTAssertEqual(model.scriptWriterLabel, "Qwen3-Coder 30B")
-
-        model.scriptEngine = "claude"
-        XCTAssertEqual(model.scriptProvider, .claude)
-        XCTAssertEqual(model.ollamaModel, "qwen3-coder:30b", "last local choice is remembered")
-        XCTAssertEqual(model.scriptWriterLabel, "Claude")
-
-        model.scriptEngine = "garbage"
-        XCTAssertEqual(model.scriptProvider, .claude, "unknown tags are ignored")
-    }
-
-    func testOllamaChoicesKeepDefaultFirstAndFoldLatestTags() {
-        let model = CodeDocumentaryModel()
-        model.scriptEngine = "ollama:\(CodeDocumentaryModel.defaultOllamaModel)"
-        model.ollamaModels = ["qwen3-coder-next:latest", "qwen3-coder:30b", "llama3.1:8b"]
-        XCTAssertEqual(model.ollamaChoices, ["qwen3-coder-next", "qwen3-coder:30b", "llama3.1:8b"])
-
-        model.ollamaModel = "llama3.1:8b"
-        XCTAssertEqual(model.ollamaChoices.first, "llama3.1:8b", "the chosen model always appears")
-        XCTAssertTrue(model.ollamaChoices.contains("qwen3-coder-next"))
     }
 }

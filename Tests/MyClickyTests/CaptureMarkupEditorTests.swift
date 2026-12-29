@@ -411,6 +411,58 @@ final class CaptureMarkupEditorTests: XCTestCase {
         XCTAssertEqual(location.y, 0.5, accuracy: 0.0001)
     }
 
+    func testCropThenResetRestoresOriginalCoordinates() {
+        let original = [
+            CaptureMarkupAnnotation(kind: .rectangle(CGPoint(x: 0.3, y: 0.3), CGPoint(x: 0.5, y: 0.5)), color: .red)
+        ]
+        let crop = CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+        let cropped = CaptureMarkupInteraction.remapping(original, intoCrop: crop)
+
+        guard case .rectangle(let cStart, let cEnd) = cropped[0].kind else {
+            return XCTFail("Expected a rectangle")
+        }
+        XCTAssertEqual(cStart.x, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(cStart.y, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(cEnd.x, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(cEnd.y, 0.5, accuracy: 1e-9)
+
+        let restored = CaptureMarkupInteraction.uncropping(cropped, fromCrop: crop)
+        guard case .rectangle(let rStart, let rEnd) = restored[0].kind else {
+            return XCTFail("Expected a rectangle")
+        }
+        XCTAssertEqual(rStart.x, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(rStart.y, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(rEnd.x, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(rEnd.y, 0.5, accuracy: 1e-9)
+    }
+
+    func testTwoCropsThenOneResetRestoresOriginalCoordinates() {
+        let original = [
+            CaptureMarkupAnnotation(kind: .rectangle(CGPoint(x: 0.3, y: 0.3), CGPoint(x: 0.5, y: 0.5)), color: .red)
+        ]
+        let c1 = CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+        let c2 = CGRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)
+        let combined = CaptureMarkupInteraction.combinedCrop(c1, applying: c2)
+
+        let afterFirst = CaptureMarkupInteraction.remapping(original, intoCrop: c1)
+        let afterSecond = CaptureMarkupInteraction.remapping(afterFirst, intoCrop: c2)
+        let restored = CaptureMarkupInteraction.uncropping(afterSecond, fromCrop: combined)
+
+        guard case .rectangle(let rStart, let rEnd) = restored[0].kind else {
+            return XCTFail("Expected a rectangle")
+        }
+        XCTAssertEqual(rStart.x, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(rStart.y, 0.3, accuracy: 1e-9)
+        XCTAssertEqual(rEnd.x, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(rEnd.y, 0.5, accuracy: 1e-9)
+    }
+
+    func testRedactPixelBlockSize() {
+        XCTAssertEqual(CaptureRedactRenderer.pixelBlockSize(width: 300, height: 40), 40)
+        XCTAssertEqual(CaptureRedactRenderer.pixelBlockSize(width: 500, height: 16), 24)
+        XCTAssertEqual(CaptureRedactRenderer.pixelBlockSize(width: 200, height: 120), 120)
+    }
+
     func testPixellatedCGImageRedactsHighContrastRegion() throws {
         let rep = try XCTUnwrap(NSBitmapImageRep(
             bitmapDataPlanes: nil,

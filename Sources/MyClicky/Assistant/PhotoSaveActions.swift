@@ -10,6 +10,10 @@ private let log = Logger(subsystem: "com.myclicky", category: "photosave")
 enum PhotoSaveActions {
     private static let folderName = "VIRADETH_RESUME"
 
+    /// The most recent photo saved by `save(_:status:)`, used by the Peeky
+    /// Capture tab to show the latest phone photo on the Mac.
+    static var lastSavedURL: URL?
+
     @MainActor
     static func save(_ imageData: Data, status: @escaping (_ message: String, _ ok: Bool) -> Void) {
         ActivityLog.recordAction("save-photo-to-desktop", ["bytes": "\(imageData.count)"])
@@ -30,12 +34,12 @@ enum PhotoSaveActions {
             status("Couldn't create the \(folderName) folder: \(error.localizedDescription)", false)
             return
         }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd 'at' h.mm.ss a"
-        let name = "Photo from phone \(formatter.string(from: Date())).jpg"
+        let existing = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        let name = "qw\(CaptureNumbering.nextNumber(existingNames: existing)).jpg"
         let url = folder.appendingPathComponent(name)
         do {
             try imageData.write(to: url)
+            lastSavedURL = url
             log.notice("saved to \(url.path, privacy: .public)")
             let copied = copyToClipboard(image, jpeg: imageData)
             status("Saved to \(folderName) — \(name)" + (copied ? " · copied to clipboard" : ""), true)
@@ -43,6 +47,21 @@ enum PhotoSaveActions {
             log.error("write failed: \(error.localizedDescription, privacy: .public)")
             status("Couldn't save to \(folderName): \(error.localizedDescription)", false)
         }
+    }
+
+    /// Shows the most recent saved phone photo in the Peeky Capture tab.
+    /// Calls `show` with the image and its URL when a valid photo exists,
+    /// otherwise reports a failure via `status`.
+    static func showLast(show: (NSImage, URL) -> Void, status: (String) -> Void) {
+        guard let url = lastSavedURL,
+              FileManager.default.fileExists(atPath: url.path),
+              let image = NSImage(contentsOf: url),
+              image.isValid else {
+            status("PEEKY_CAPTURE_STATUS FAIL\tNo phone photo yet - pick one with Photos first")
+            return
+        }
+        show(image, url)
+        status("PEEKY_CAPTURE_STATUS OK\t\(url.lastPathComponent) is in Peeky Capture")
     }
 
     /// Puts the photo on the general pasteboard as both JPEG and TIFF, so it

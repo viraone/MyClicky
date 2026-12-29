@@ -64,6 +64,20 @@ final class RemoteControlServiceTests: XCTestCase {
         XCTAssertEqual(pastes, [false])
     }
 
+    func testCopyAIChatIsForwardedExactlyOnce() {
+        let service = RemoteControlService()
+        var copies = 0
+        var pastes: [Bool] = []
+        service.onCopyAIChat = { copies += 1 }
+        service.onClaudePaste = { pastes.append($0) }
+
+        service.handle("COPY AI CHAT")
+        service.handle("KEY PASTE")
+
+        XCTAssertEqual(copies, 1)
+        XCTAssertEqual(pastes, [])
+    }
+
     func testEnterIsForwardedExactlyOnce() {
         let service = RemoteControlService()
         var presses = 0
@@ -128,6 +142,16 @@ final class RemoteControlServiceTests: XCTestCase {
                        "SHOPIFY_TABLE_NONE Home")
         XCTAssertEqual(RemoteControlService.shopifyTableNoneLine(for: "Live View"),
                        "SHOPIFY_TABLE_NONE Live View")
+    }
+
+    func testPeekyCaptureIsForwardedExactlyOnce() {
+        let service = RemoteControlService()
+        var captures = 0
+        service.onPeekyCapture = { captures += 1 }
+
+        service.handle("PEEKY_CAPTURE")
+
+        XCTAssertEqual(captures, 1)
     }
 
     func testExistingTabAliasesRemainForwarded() {

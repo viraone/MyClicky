@@ -4,6 +4,7 @@ import SwiftUI
 /// A slim floating pill that shows a one-line message and fades out.
 @MainActor
 final class ToastController {
+    static let shared = ToastController()
     private var panel: NSPanel?
     private var hideTask: Task<Void, Never>?
 

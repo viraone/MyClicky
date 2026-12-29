@@ -45,6 +45,22 @@ struct CaptureHistoryEntry: Identifiable, Codable, Equatable {
     }
 }
 
+@MainActor
+final class CaptureHistoryOCRTracker {
+    private var generations: [String: Int] = [:]
+
+    @discardableResult
+    func begin(for filePath: String) -> Int {
+        let next = (generations[filePath] ?? 0) + 1
+        generations[filePath] = next
+        return next
+    }
+
+    func isCurrent(_ generation: Int, for filePath: String) -> Bool {
+        generations[filePath] == generation
+    }
+}
+
 enum CaptureHistoryStore {
     static let limit = 200
 
@@ -100,5 +116,19 @@ enum CaptureHistoryStore {
             $0.ocrText.localizedCaseInsensitiveContains(trimmed) ||
             $0.filePath.localizedCaseInsensitiveContains(trimmed)
         }
+    }
+
+    static func updateOCR(_ text: String, for filePath: String, in entries: inout [CaptureHistoryEntry], to fileURL: URL = defaultFileURL) {
+        guard let idx = entries.firstIndex(where: { $0.filePath == filePath }) else { return }
+        entries[idx].ocrText = text
+        save(entries, to: fileURL)
+    }
+
+    @MainActor
+    @discardableResult
+    static func applyOCRResult(_ text: String, for filePath: String, generation: Int, tracker: CaptureHistoryOCRTracker, in entries: inout [CaptureHistoryEntry], to fileURL: URL = defaultFileURL) -> Bool {
+        guard tracker.isCurrent(generation, for: filePath) else { return false }
+        updateOCR(text, for: filePath, in: &entries, to: fileURL)
+        return true
     }
 }

@@ -186,10 +186,10 @@ final class CodeProjectBundlerTests: XCTestCase {
     }
 
     func testApplierReplacesRedefinedFunctionWithoutAQuote() {
-        // Qwen's answer to the local-provider smoke test: the fixed function
-        // alone, no "current code" block before it.
+        // A model's answer to a smoke test: the fixed function alone, no
+        // "current code" block before it.
         let file = """
-        // Peeky Local-provider smoke test. One deliberate bug lives in this file.
+        // Peeky smoke test. One deliberate bug lives in this file.
 
         export function average(numbers: number[]): number {
           let total = 0;
@@ -215,7 +215,7 @@ final class CodeProjectBundlerTests: XCTestCase {
         XCTAssertEqual(outcome, .replaced(lines: 7, atLine: 3))
         XCTAssertTrue(out.contains("i < numbers.length"))
         XCTAssertFalse(out.contains("i <= numbers.length"))
-        XCTAssertTrue(out.hasPrefix("// Peeky Local-provider smoke test"), "the header comment survives")
+        XCTAssertTrue(out.hasPrefix("// Peeky smoke test"), "the header comment survives")
         XCTAssertTrue(out.hasSuffix("console.log(average([2, 4, 6])); // expected 4\n"), "the code after the function survives")
         // A trailing statement makes the block more than one definition — leave it alone.
         let (same, lost) = CodeBlockApplier.apply(fixed + "\nconsole.log(1);", replacing: nil, in: file)

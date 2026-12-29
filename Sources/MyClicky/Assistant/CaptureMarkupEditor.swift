@@ -145,7 +145,7 @@ struct CaptureMarkupEditor: View {
     @State private var pendingCrop: CGRect?
     @State private var lineWidthScale: CGFloat = 1.0
     @State private var fontSizeScale: CGFloat = 1.0
-    @State private var redactMode: CaptureRedactMode = .blur
+    @State private var redactMode: CaptureRedactMode = .solid
     @State private var zoomScale: CGFloat = 1.0
     @State private var keyMonitor: Any?
     @State private var beforeMoveSnapshot: CaptureEditorSnapshot?
@@ -518,15 +518,19 @@ struct CaptureMarkupEditor: View {
                     applyPendingCrop()
                 }
                 .buttonStyle(.plain)
+                .foregroundStyle(.white.opacity(pendingCrop == nil ? 0.5 : 1))
                 .disabled(pendingCrop == nil)
 
                 Button("Reset") {
                     commitChange {
+                        annotations = CaptureMarkupInteraction.uncropping(annotations, fromCrop: cropRect)
                         cropRect = CaptureCropMath.full
                         pendingCrop = nil
+                        selectedID = nil
                     }
                 }
                 .buttonStyle(.plain)
+                .foregroundStyle(.white.opacity(cropRect == CaptureCropMath.full ? 0.5 : 1))
                 .disabled(cropRect == CaptureCropMath.full)
             }
 
@@ -739,12 +743,7 @@ struct CaptureMarkupEditor: View {
     private func applyPendingCrop() {
         guard let pending = pendingCrop else { return }
         commitChange {
-            cropRect = CGRect(
-                x: cropRect.minX + pending.minX * cropRect.width,
-                y: cropRect.minY + pending.minY * cropRect.height,
-                width: pending.width * cropRect.width,
-                height: pending.height * cropRect.height
-            )
+            cropRect = CaptureMarkupInteraction.combinedCrop(cropRect, applying: pending)
             annotations = CaptureMarkupInteraction.remapping(annotations, intoCrop: pending)
             pendingCrop = nil
             selectedID = nil
@@ -1244,6 +1243,27 @@ enum CaptureMarkupInteraction {
     static func rect(_ a: CGPoint, _ b: CGPoint) -> CGRect {
         CGRect(x: min(a.x, b.x), y: min(a.y, b.y),
                width: abs(a.x - b.x), height: abs(a.y - b.y))
+    }
+
+    static func combinedCrop(_ current: CGRect, applying pending: CGRect) -> CGRect {
+        CGRect(
+            x: current.minX + pending.minX * current.width,
+            y: current.minY + pending.minY * current.height,
+            width: pending.width * current.width,
+            height: pending.height * current.height
+        )
+    }
+
+    static func uncropping(_ annotations: [CaptureMarkupAnnotation], fromCrop crop: CGRect) -> [CaptureMarkupAnnotation] {
+        guard crop.width > 0, crop.height > 0 else { return annotations }
+        if crop == CaptureCropMath.full { return annotations }
+        let inverse = CGRect(
+            x: -crop.minX / crop.width,
+            y: -crop.minY / crop.height,
+            width: 1 / crop.width,
+            height: 1 / crop.height
+        )
+        return remapping(annotations, intoCrop: inverse)
     }
 
     static func remapping(_ annotations: [CaptureMarkupAnnotation], intoCrop crop: CGRect) -> [CaptureMarkupAnnotation] {

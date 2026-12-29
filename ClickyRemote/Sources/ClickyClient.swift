@@ -43,6 +43,10 @@ final class ClickyClient: ObservableObject {
     @Published var shopifyTableNone: Set<String> = []
     /// Outcome of the last SAVE_PHOTO command as reported by the Mac.
     var onSavePhotoStatus: ((_ message: String, _ ok: Bool) -> Void)?
+    /// Result of the last QWEN PASTE command as reported by the Mac.
+    var onQwenPasteStatus: ((_ message: String, _ ok: Bool) -> Void)?
+    /// Outcome of the last PEEKY_CAPTURE command as reported by the Mac.
+    var onPeekyCaptureStatus: ((_ message: String, _ ok: Bool) -> Void)?
     /// Outcome of the last SCREENSHOT CHROME command as reported by the Mac.
     /// Shown as a toast rather than spoken.
     var onScreenshotStatus: ((_ message: String, _ ok: Bool) -> Void)?
@@ -67,6 +71,9 @@ final class ClickyClient: ObservableObject {
     @Published var stackSteps: [StackStep] = []
     /// Outcome of the last STACK command as reported by the Mac.
     var onStackStatus: ((_ message: String, _ ok: Bool) -> Void)?
+    /// Outcome of the last COPY AI CHAT command as reported by the Mac: the
+    /// newest NoCap Edit reply is on the Mac clipboard, or why it is not.
+    var onCopyAIChatStatus: ((_ message: String, _ ok: Bool) -> Void)?
     /// Whether the browser window playing YouTube is currently minimized —
     /// drives the Collapse/Expand label on the YouTube pad.
     @Published var youtubeCollapsed = false
@@ -311,6 +318,12 @@ final class ClickyClient: ObservableObject {
                         } else if line.hasPrefix("SAVE_PHOTO_STATUS ") {
                             let parts = line.dropFirst(18).split(separator: "\t", maxSplits: 1).map(String.init)
                             if parts.count == 2 { self.onSavePhotoStatus?(parts[1], parts[0] == "OK") }
+                        } else if line.hasPrefix("QWEN_PASTE_STATUS ") {
+                            let parts = line.dropFirst(18).split(separator: "\t", maxSplits: 1).map(String.init)
+                            if parts.count == 2 { self.onQwenPasteStatus?(parts[1], parts[0] == "OK") }
+                        } else if line.hasPrefix("PEEKY_CAPTURE_STATUS ") {
+                            let parts = line.dropFirst(21).split(separator: "\t", maxSplits: 1).map(String.init)
+                            if parts.count == 2 { self.onPeekyCaptureStatus?(parts[1], parts[0] == "OK") }
                         } else if line.hasPrefix("SCREENSHOT_STATUS ") {
                             let parts = line.dropFirst(18).split(separator: "\t", maxSplits: 1).map(String.init)
                             if parts.count == 2 { self.onScreenshotStatus?(parts[1], parts[0] == "OK") }
@@ -349,6 +362,9 @@ final class ClickyClient: ObservableObject {
                             // line trim above removes the tab when it is empty.
                             self.stackFront = String(line.dropFirst(11))
                                 .trimmingCharacters(in: CharacterSet(charactersIn: "\t"))
+                        } else if line.hasPrefix("COPY_AI_CHAT_STATUS ") {
+                            let parts = line.dropFirst(20).split(separator: "\t", maxSplits: 1).map(String.init)
+                            if parts.count == 2 { self.onCopyAIChatStatus?(parts[1], parts[0] == "OK") }
                         } else if line.hasPrefix("SCREENS ") {
                             let parts = line.dropFirst(8).split(separator: " ").compactMap { Int($0) }
                             if parts.count == 2 {
@@ -664,6 +680,7 @@ final class ClickyClient: ObservableObject {
     /// Full-resolution screenshot of the whole display Chrome's front window
     /// is on, left on the Mac clipboard as a PNG.
     func entireScreen() { send("SCREENSHOT CHROME") }
+    func peekyCapture() { send("PEEKY_CAPTURE") }
     /// Sends the image on the Mac clipboard into the Claude desktop app's chat.
     /// With `autoSend` the Mac also presses Return; without it the picture is
     /// left in the chat box for the user to add a message and send.
@@ -674,6 +691,13 @@ final class ClickyClient: ObservableObject {
     func stackOff() { send("STACK OFF") }
     /// Ask the Mac for the stack's current state.
     func stackStatus() { send("STACK STATUS") }
+    /// COPY AI CHAT: the Mac presses "Copy reply" under the newest AI reply in
+    /// the NoCap Edit app, leaving it on the Mac clipboard. The reply arrives
+    /// as a COPY_AI_CHAT_STATUS line.
+    func copyAIChat() { send("COPY AI CHAT") }
+    func qwenPaste(autoSend: Bool) { send(autoSend ? "QWEN PASTE" : "QWEN PASTE ONLY") }
+    /// QWEN SHOW: brings the Qwen chat tab in Chrome to the front, without pasting.
+    func qwenShow() { send("QWEN SHOW") }
     /// TALK: the Mac presses the microphone button in the Claude desktop app
     /// (tap again to stop). The reply arrives as a CLAUDE_PASTE_STATUS line.
     func talk() { send("TALK") }

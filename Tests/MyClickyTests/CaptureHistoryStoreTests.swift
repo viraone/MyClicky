@@ -76,4 +76,54 @@ final class CaptureHistoryStoreTests: XCTestCase {
         let noMatchResult = CaptureHistoryStore.filter(entries, query: "nomatch")
         XCTAssertEqual(noMatchResult.count, 0)
     }
+
+    @MainActor
+    func testStaleOCRResultDoesNotOverwriteNewerGeneration() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+        let tempURL = tempDir.appendingPathComponent("test-capture-history-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let path = "/path/to/file1"
+        var entries = [
+            CaptureHistoryEntry(filePath: path, fileName: "file1.png", kind: .image, ocrText: "secret")
+        ]
+        CaptureHistoryStore.save(entries, to: tempURL)
+
+        let tracker = CaptureHistoryOCRTracker()
+        let gen1 = tracker.begin(for: path)
+        let gen2 = tracker.begin(for: path)
+        CaptureHistoryStore.updateOCR("", for: path, in: &entries, to: tempURL)
+
+        let staleApplied = CaptureHistoryStore.applyOCRResult("secret", for: path, generation: gen1, tracker: tracker, in: &entries, to: tempURL)
+        XCTAssertFalse(staleApplied)
+        XCTAssertEqual(entries[0].ocrText, "")
+        XCTAssertEqual(CaptureHistoryStore.load(from: tempURL)[0].ocrText, "")
+
+        let freshApplied = CaptureHistoryStore.applyOCRResult("after edit", for: path, generation: gen2, tracker: tracker, in: &entries, to: tempURL)
+        XCTAssertTrue(freshApplied)
+        XCTAssertEqual(entries[0].ocrText, "after edit")
+        XCTAssertEqual(CaptureHistoryStore.load(from: tempURL)[0].ocrText, "after edit")
+    }
+
+    @MainActor
+    func testReplaceOCRWithEmptyClearsStoredText() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+        let tempURL = tempDir.appendingPathComponent("test-capture-history-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let path = "/path/to/file1"
+        var entries = [
+            CaptureHistoryEntry(filePath: path, fileName: "file1.png", kind: .image, ocrText: "sensitive email")
+        ]
+        CaptureHistoryStore.save(entries, to: tempURL)
+
+        let tracker = CaptureHistoryOCRTracker()
+        let gen = tracker.begin(for: path)
+        CaptureHistoryStore.updateOCR("", for: path, in: &entries, to: tempURL)
+
+        let applied = CaptureHistoryStore.applyOCRResult("", for: path, generation: gen, tracker: tracker, in: &entries, to: tempURL)
+        XCTAssertTrue(applied)
+        XCTAssertEqual(entries[0].ocrText, "")
+        XCTAssertEqual(CaptureHistoryStore.load(from: tempURL)[0].ocrText, "")
+    }
 }
