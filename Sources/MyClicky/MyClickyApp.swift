@@ -31,5 +31,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         assistant?.onCaptureRequest = { [weak self] in
             self?.controller?.trigger()
         }
+        assistant?.onWindowCaptureRequest = { [weak self] in
+            self?.controller?.triggerWindowCapture()
+        }
+        assistant?.onTimedCaptureRequest = { [weak self] seconds in
+            self?.controller?.triggerTimedCapture(seconds: seconds)
+        }
+        controller?.onCaptureCancelled = { [weak self] in
+            self?.assistant?.handleCaptureCancelled()
+        }
     }
 }

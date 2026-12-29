@@ -926,6 +926,10 @@ final class AssistantState: ObservableObject {
     static let maxCaptureTray = 10
     @Published var captureTray: [CaptureTrayItem] = []
     @Published var captureTraySelection: UUID?
+    @Published var captureHistory: [CaptureHistoryEntry] = []
+    @Published var showingCaptureHistory = false
+    @Published var captureHistorySearch = ""
+    @Published var captureOCRBusy = false
     /// Pictures the user dropped, pasted, or picked into the Ask tab so a
     /// question can be about them ("what's wrong in the second one?"). They
     /// ride along with every Ask until removed — captures stay on their own
@@ -1024,6 +1028,15 @@ final class AssistantState: ObservableObject {
     /// Opens the macOS file picker so a file or folder from this Mac can be
     /// dropped into the capture preview (the + menu on Capture + Dictate).
     var onAttachFile: (() -> Void)?
+    var onCopyCaptureText: (() -> Void)?
+    var onAskAboutCapture: (() -> Void)?
+    var onPasteCaptureToClaude: (() -> Void)?
+    var onTriggerRegionCapture: (() -> Void)?
+    var onTriggerWindowCapture: (() -> Void)?
+    var onTriggerTimedCapture: ((Int) -> Void)?
+    var onOpenCaptureHistory: ((CaptureHistoryEntry) -> Void)?
+    var onDeleteCaptureHistory: ((CaptureHistoryEntry) -> Void)?
+    var onClearCaptureHistory: (() -> Void)?
     /// The Ask tab's + menu: pick images for the attachment strip.
     var onAttachToAsk: (() -> Void)?
     /// History list actions; persistence lives with the controller.
@@ -1553,6 +1566,7 @@ final class AssistantPanelController {
         )
         state.onCaptureEditingChanged = { [weak panel] editing in
             panel?.isMovableByWindowBackground = !editing
+            if editing { panel?.makeKey() }
         }
         state.onDismiss = { [weak self] in self?.hide() }
         state.onRelaunch = { Self.relaunch() }

@@ -4,7 +4,78 @@ import CoreImage
 import ImageIO
 import UniformTypeIdentifiers
 
+struct CaptureWindowCandidate: Identifiable, Equatable {
+    let id: CGWindowID
+    let title: String
+    let ownerName: String
+    let frame: CGRect
+
+    var displayLabel: String {
+        if title.isEmpty {
+            return ownerName
+        } else if ownerName.isEmpty {
+            return title
+        } else {
+            return "\(ownerName) — \(title)"
+        }
+    }
+}
+
 actor ScreenCaptureService {
+    static func appKitFrame(fromQuartz quartzFrame: CGRect, primaryScreenHeight: CGFloat) -> CGRect {
+        return CGRect(
+            x: quartzFrame.minX,
+            y: primaryScreenHeight - quartzFrame.maxY,
+            width: quartzFrame.width,
+            height: quartzFrame.height
+        )
+    }
+
+    static func topmostWindow(at point: CGPoint, in candidates: [CaptureWindowCandidate]) -> CaptureWindowCandidate? {
+        return candidates.first(where: { $0.frame.contains(point) })
+    }
+
+    func listCapturableWindows(primaryScreenHeight: CGFloat) async throws -> [CaptureWindowCandidate] {
+        let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
+        let myPID = getpid()
+        let filtered = content.windows.filter { window in
+            guard window.owningApplication?.processID != myPID else { return false }
+            guard window.windowLayer == 0 else { return false }
+            guard window.isOnScreen else { return false }
+            guard window.frame.width >= 40 && window.frame.height >= 40 else { return false }
+            let owner = window.owningApplication?.applicationName ?? ""
+            guard owner != "Window Server" && owner != "Dock" else { return false }
+            return true
+        }
+        return filtered.map { window in
+            let owner = window.owningApplication?.applicationName ?? ""
+            return CaptureWindowCandidate(
+                id: window.windowID,
+                title: window.title ?? "",
+                ownerName: owner,
+                frame: Self.appKitFrame(fromQuartz: window.frame, primaryScreenHeight: primaryScreenHeight)
+            )
+        }
+    }
+
+    func captureWindow(id windowID: CGWindowID, scale: CGFloat = 2.0) async throws -> Data {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let window = content.windows.first(where: { $0.windowID == windowID }) else {
+            throw CaptureError.noWindow
+        }
+        let filter = SCContentFilter(desktopIndependentWindow: window)
+        let config = SCStreamConfiguration()
+        config.width = max(1, Int(window.frame.width * scale))
+        config.height = max(1, Int(window.frame.height * scale))
+        config.showsCursor = false
+        config.captureResolution = .best
+        let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
+        guard let data = Self.pngData(from: image) else {
+            throw CaptureError.encodingFailed
+        }
+        return data
+    }
+
     /// Captures `screen` and crops to `rect`, both expressed in AppKit screen
     /// coordinates (points, origin bottom-left, matching `NSScreen.frame`).
     func captureCropped(rect: CGRect, screen: NSScreen) async throws -> Data {
@@ -129,11 +200,12 @@ actor ScreenCaptureService {
     }
 
     enum CaptureError: LocalizedError {
-        case noDisplay, encodingFailed
+        case noDisplay, encodingFailed, noWindow
         var errorDescription: String? {
             switch self {
             case .noDisplay: "Could not find the selected display."
             case .encodingFailed: "Could not encode the screen capture."
+            case .noWindow: "Could not find the selected window."
             }
         }
     }

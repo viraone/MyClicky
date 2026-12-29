@@ -755,7 +755,16 @@ struct AssistantPanelView: View {
 
     private var captureColumn: some View {
         Group {
-            if state.captureEditing, let image = state.editedCaptureImage ?? state.captureImage {
+            if state.showingCaptureHistory {
+                CaptureHistoryView(
+                    entries: state.captureHistory,
+                    search: $state.captureHistorySearch,
+                    onOpen: { state.onOpenCaptureHistory?($0) },
+                    onDelete: { state.onDeleteCaptureHistory?($0) },
+                    onClear: { state.onClearCaptureHistory?() },
+                    onClose: { state.showingCaptureHistory = false }
+                )
+            } else if state.captureEditing, let image = state.editedCaptureImage ?? state.captureImage {
                 CaptureMarkupEditor(
                     image: image,
                     onCancel: { state.captureEditing = false },
@@ -774,6 +783,7 @@ struct AssistantPanelView: View {
 
     private var capturePreviewColumn: some View {
         VStack(spacing: 6) {
+            CaptureModeBar(state: state)
             if let image = state.captureImage {
                 Group {
                     if let edited = state.editedCaptureImage {
@@ -836,6 +846,14 @@ struct AssistantPanelView: View {
                             .onTapGesture {
                                 state.captureEditing = true
                             }
+                            .onDrag {
+                                CaptureDragProvider.itemProvider(
+                                    image: state.imageForClipboard,
+                                    url: state.captureURL,
+                                    preferImagePixels: state.editedCaptureImage != nil && state.clipboardChoice == .original,
+                                    attachmentKind: state.attachmentKind
+                                )
+                            }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -863,6 +881,9 @@ struct AssistantPanelView: View {
                 }
                 if state.captureTray.count > 1 {
                     captureTrayStrip
+                }
+                if state.attachmentKind != .file {
+                    CapturePreviewActionBar(state: state)
                 }
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
@@ -939,6 +960,14 @@ struct AssistantPanelView: View {
                                   lineWidth: isSelected ? 2 : 1))
                 .contentShape(Rectangle())
                 .onTapGesture { onOpen?() }
+                .onDrag {
+                    CaptureDragProvider.itemProvider(
+                        image: image,
+                        url: state.captureURL,
+                        preferImagePixels: onOpen == nil,
+                        attachmentKind: .capture
+                    )
+                }
                 .help(help)
             Button(action: onSelect) {
                 HStack(spacing: 6) {

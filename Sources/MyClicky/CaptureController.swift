@@ -6,10 +6,13 @@ final class CaptureController {
     private let capture = ScreenCaptureService()
     private let selection = SelectionOverlayController()
     private let preview = CapturePreviewPanel()
+    private let windowOverlay = WindowCaptureOverlayController()
+    private let countdownOverlay = CaptureCountdownOverlayController()
     private var busy = false
     /// When set, captures are previewed in the assistant panel's Capture +
     /// Dictate tab instead of the floating thumbnail.
     var onCaptured: ((NSImage, URL) -> Void)?
+    var onCaptureCancelled: (() -> Void)?
 
     func start() {
         hotkey.onTrigger = { [weak self] in self?.beginCapture() }
@@ -51,9 +54,13 @@ final class CaptureController {
 
     private func captureAndSave(rect: CGRect, screen: NSScreen) async throws {
         let data = try await capture.captureCropped(rect: rect, screen: screen)
+        try saveCapturedData(data, screen: screen, action: "capture")
+    }
+
+    private func saveCapturedData(_ data: Data, screen: NSScreen, action: String) throws {
         let url = try Self.destinationURL()
         try data.write(to: url)
-        ActivityLog.recordAction("capture", ["file": url.lastPathComponent])
+        ActivityLog.recordAction(action, ["file": url.lastPathComponent])
         if let image = NSImage(data: data) {
             if let onCaptured {
                 // The assistant owns the clipboard (it pairs the image with dictation).
@@ -74,5 +81,89 @@ final class CaptureController {
         let existing = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         let nextNumber = CaptureNumbering.nextNumber(existingNames: existing)
         return folder.appendingPathComponent("qw\(nextNumber).png")
+    }
+
+    func triggerWindowCapture() {
+        if windowOverlay.isActive {
+            windowOverlay.cancel()
+            busy = false
+            return
+        }
+
+        if selection.isActive {
+            selection.cancel()
+        }
+        if countdownOverlay.isActive {
+            countdownOverlay.cancel()
+        }
+
+        busy = true
+        let primaryScreenHeight = NSScreen.screens.first?.frame.height ?? 0
+
+        Task {
+            do {
+                let candidates = try await capture.listCapturableWindows(primaryScreenHeight: primaryScreenHeight)
+                windowOverlay.begin(candidates: candidates) { [weak self] picked in
+                    guard let self else { return }
+                    guard let picked else {
+                        self.busy = false
+                        self.onCaptureCancelled?()
+                        return
+                    }
+
+                    let center = CGPoint(x: picked.frame.midX, y: picked.frame.midY)
+                    let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main
+                    guard let screen else {
+                        self.busy = false
+                        return
+                    }
+
+                    Task {
+                        do {
+                            let data = try await self.capture.captureWindow(id: picked.id, scale: screen.backingScaleFactor)
+                            try self.saveCapturedData(data, screen: screen, action: "capture-window")
+                        } catch {
+                            // Log error or handle silently
+                        }
+                        self.busy = false
+                    }
+                }
+            } catch {
+                self.busy = false
+            }
+        }
+    }
+
+    func triggerTimedCapture(seconds: Int = 3) {
+        if countdownOverlay.isActive {
+            countdownOverlay.cancel()
+            busy = false
+            return
+        }
+
+        let cursor = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first(where: { NSMouseInRect(cursor, $0.frame, false) }) ?? NSScreen.main
+        guard let screen else { return }
+
+        busy = true
+        countdownOverlay.begin(seconds: seconds, on: screen) { [weak self] completed in
+            guard let self else { return }
+            if !completed {
+                self.busy = false
+                self.onCaptureCancelled?()
+                return
+            }
+
+            Task {
+                let targetScreen = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }) ?? screen
+                do {
+                    let data = try await self.capture.captureDisplayPNG(screen: targetScreen, excludingOwnWindows: true)
+                    try self.saveCapturedData(data, screen: targetScreen, action: "capture-timed")
+                } catch {
+                    // Log error or handle silently
+                }
+                self.busy = false
+            }
+        }
     }
 }
