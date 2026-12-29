@@ -341,6 +341,181 @@ final class CaptureMarkupEditorTests: XCTestCase {
         XCTAssertEqual(solid.converted(to: .none), .none)
     }
 
+    // MARK: - Support
+
+    func testHistoryRecordsUndoRedoAndClearsFutureOnNewEdit() {
+        var history = CaptureMarkupHistory<Int>(limit: 50)
+        history.record(previous: 0, current: 1)
+        history.record(previous: 1, current: 2)
+
+        XCTAssertTrue(history.canUndo)
+        XCTAssertFalse(history.canRedo)
+
+        let undone = history.undo(current: 2)
+        XCTAssertEqual(undone, 1)
+        XCTAssertTrue(history.canRedo)
+
+        let redone = history.redo(current: 1)
+        XCTAssertEqual(redone, 2)
+        XCTAssertFalse(history.canRedo)
+
+        history.record(previous: 2, current: 3)
+        XCTAssertFalse(history.canRedo)
+    }
+
+    func testHistoryIgnoresNoOpRecord() {
+        var history = CaptureMarkupHistory<Int>(limit: 50)
+        history.record(previous: 1, current: 1)
+        XCTAssertFalse(history.canUndo)
+        XCTAssertFalse(history.canRedo)
+    }
+
+    func testCropMathCropsHalfImageAndRemapsPoint() {
+        let crop = CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
+        let point = CGPoint(x: 0.75, y: 0.5)
+        let remapped = CaptureCropMath.remapPoint(point, intoCrop: crop)
+        XCTAssertEqual(remapped.x, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(remapped.y, 0.5, accuracy: 0.0001)
+    }
+
+    func testRemappingAnnotationsIntoCrop() {
+        let crop = CGRect(x: 0.5, y: 0, width: 0.5, height: 1)
+        let annotations = [
+            CaptureMarkupAnnotation(kind: .arrow(CGPoint(x: 0.75, y: 0.25), CGPoint(x: 0.75, y: 0.75)), color: .red),
+            CaptureMarkupAnnotation(kind: .rectangle(CGPoint(x: 0.6, y: 0.2), CGPoint(x: 0.9, y: 0.8)), color: .red),
+            CaptureMarkupAnnotation(kind: .text("hi", CGPoint(x: 0.75, y: 0.5)), color: .red)
+        ]
+        let remapped = CaptureMarkupInteraction.remapping(annotations, intoCrop: crop)
+
+        guard case .arrow(let aStart, let aEnd) = remapped[0].kind else {
+            return XCTFail("Expected an arrow")
+        }
+        XCTAssertEqual(aStart.x, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(aStart.y, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(aEnd.x, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(aEnd.y, 0.75, accuracy: 0.0001)
+
+        guard case .rectangle(let rStart, let rEnd) = remapped[1].kind else {
+            return XCTFail("Expected a rectangle")
+        }
+        XCTAssertEqual(rStart.x, 0.2, accuracy: 0.0001)
+        XCTAssertEqual(rStart.y, 0.2, accuracy: 0.0001)
+        XCTAssertEqual(rEnd.x, 0.8, accuracy: 0.0001)
+        XCTAssertEqual(rEnd.y, 0.8, accuracy: 0.0001)
+
+        guard case .text(let value, let location) = remapped[2].kind else {
+            return XCTFail("Expected text")
+        }
+        XCTAssertEqual(value, "hi")
+        XCTAssertEqual(location.x, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(location.y, 0.5, accuracy: 0.0001)
+    }
+
+    func testPixellatedCGImageRedactsHighContrastRegion() throws {
+        let rep = try XCTUnwrap(NSBitmapImageRep(
+            bitmapDataPlanes: nil,
+            pixelsWide: 100,
+            pixelsHigh: 100,
+            bitsPerSample: 8,
+            samplesPerPixel: 4,
+            hasAlpha: true,
+            isPlanar: false,
+            colorSpaceName: .deviceRGB,
+            bitmapFormat: [],
+            bytesPerRow: 0,
+            bitsPerPixel: 0
+        ))
+        let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: rep))
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        let rect = NSRect(x: 0, y: 0, width: 100, height: 100)
+        NSColor.white.setFill()
+        rect.fill()
+        NSColor.black.setFill()
+        NSRect(x: 50, y: 0, width: 50, height: 100).fill()
+        NSGraphicsContext.restoreGraphicsState()
+
+        let source = try XCTUnwrap(rep.cgImage)
+        let normalizedRect = CGRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+        let pixelated = try XCTUnwrap(CaptureRedactRenderer.pixellatedCGImage(from: source, normalizedRect: normalizedRect))
+
+        XCTAssertEqual(pixelated.width, 50)
+        XCTAssertEqual(pixelated.height, 50)
+    }
+
+    func testRectangleCornerHandleDragResizesAroundOppositeCorner() {
+        let rect = CaptureMarkupAnnotation(
+            kind: .rectangle(CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.8, y: 0.8)),
+            color: .red
+        )
+        let adjusted = CaptureMarkupInteraction.adjusted(
+            rect,
+            target: .topLeft,
+            dragStart: CGPoint(x: 0.2, y: 0.2),
+            current: CGPoint(x: 0.1, y: 0.1)
+        )
+        guard case .rectangle(let start, let end) = adjusted.kind else {
+            return XCTFail("Expected a rectangle")
+        }
+        XCTAssertEqual(start.x, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(start.y, 0.1, accuracy: 0.0001)
+        XCTAssertEqual(end.x, 0.8, accuracy: 0.0001)
+        XCTAssertEqual(end.y, 0.8, accuracy: 0.0001)
+    }
+
+    func testEllipseCornerHandleDragResizesAroundOppositeCorner() {
+        let ellipse = CaptureMarkupAnnotation(
+            kind: .ellipse(CGPoint(x: 0.2, y: 0.2), CGPoint(x: 0.8, y: 0.8)),
+            color: .red
+        )
+        let adjusted = CaptureMarkupInteraction.adjusted(
+            ellipse,
+            target: .bottomRight,
+            dragStart: CGPoint(x: 0.8, y: 0.8),
+            current: CGPoint(x: 0.9, y: 0.9)
+        )
+        guard case .ellipse(let start, let end) = adjusted.kind else {
+            return XCTFail("Expected an ellipse")
+        }
+        XCTAssertEqual(start.x, 0.2, accuracy: 0.0001)
+        XCTAssertEqual(start.y, 0.2, accuracy: 0.0001)
+        XCTAssertEqual(end.x, 0.9, accuracy: 0.0001)
+        XCTAssertEqual(end.y, 0.9, accuracy: 0.0001)
+    }
+
+    func testNextStepNumberIncrementsPastExistingSteps() {
+        let annotations = [
+            CaptureMarkupAnnotation(kind: .step(1, CGPoint(x: 0.5, y: 0.5)), color: .red),
+            CaptureMarkupAnnotation(kind: .step(3, CGPoint(x: 0.5, y: 0.5)), color: .red),
+            CaptureMarkupAnnotation(kind: .rectangle(CGPoint(x: 0.1, y: 0.1), CGPoint(x: 0.2, y: 0.2)), color: .red)
+        ]
+        let next = CaptureMarkupAnnotation.nextStepNumber(in: annotations)
+        XCTAssertEqual(next, 4)
+    }
+
+    func testRendererCropsImageWhenCropRectIsHalf() throws {
+        let image = try makeImage(width: 200, height: 100, fill: .white)
+        let cropRect = CGRect(x: 0, y: 0, width: 0.5, height: 1)
+        let rendered = try XCTUnwrap(CaptureMarkupRenderer.render(image: image, annotations: [], background: .plain, cropRect: cropRect))
+        let bitmap = try bitmap(of: rendered)
+        XCTAssertEqual(bitmap.pixelsWide, 100)
+        XCTAssertEqual(bitmap.pixelsHigh, 100)
+    }
+
+    func testRendererDrawsSolidRedactBox() throws {
+        let image = try makeImage(width: 200, height: 100, fill: .white)
+        let annotation = CaptureMarkupAnnotation(
+            kind: .redact(CGPoint(x: 0.4, y: 0.4), CGPoint(x: 0.6, y: 0.6), .solid),
+            color: .red
+        )
+        let rendered = try XCTUnwrap(CaptureMarkupRenderer.render(image: image, annotations: [annotation], background: .plain))
+        let bitmap = try bitmap(of: rendered)
+        let center = try color(in: bitmap, x: 100, y: 50)
+        XCTAssertLessThan(center.redComponent, 0.1)
+        XCTAssertLessThan(center.greenComponent, 0.1)
+        XCTAssertLessThan(center.blueComponent, 0.1)
+    }
+
     // MARK: - Helpers
 
     /// A capture with an exact pixel size. `NSImage.lockFocus` would pick up

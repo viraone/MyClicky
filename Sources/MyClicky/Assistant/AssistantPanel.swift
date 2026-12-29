@@ -966,6 +966,10 @@ final class AssistantState: ObservableObject {
     static let maxCaptureTray = 10
     @Published var captureTray: [CaptureTrayItem] = []
     @Published var captureTraySelection: UUID?
+    @Published var captureHistory: [CaptureHistoryEntry] = []
+    @Published var showingCaptureHistory = false
+    @Published var captureHistorySearch = ""
+    @Published var captureOCRBusy = false
     /// Pictures the user dropped, pasted, or picked into the Ask tab so a
     /// question can be about them ("what's wrong in the second one?"). They
     /// ride along with every Ask until removed — captures stay on their own
@@ -1086,6 +1090,15 @@ final class AssistantState: ObservableObject {
     /// Opens the macOS file picker so a file or folder from this Mac can be
     /// dropped into the capture preview (the + menu on Capture + Dictate).
     var onAttachFile: (() -> Void)?
+    var onCopyCaptureText: (() -> Void)?
+    var onAskAboutCapture: (() -> Void)?
+    var onPasteCaptureToClaude: (() -> Void)?
+    var onTriggerRegionCapture: (() -> Void)?
+    var onTriggerWindowCapture: (() -> Void)?
+    var onTriggerTimedCapture: ((Int) -> Void)?
+    var onOpenCaptureHistory: ((CaptureHistoryEntry) -> Void)?
+    var onDeleteCaptureHistory: ((CaptureHistoryEntry) -> Void)?
+    var onClearCaptureHistory: (() -> Void)?
     /// The Ask tab's + menu: pick images for the attachment strip.
     var onAttachToAsk: (() -> Void)?
     /// History list actions; persistence lives with the controller.
@@ -1556,6 +1569,7 @@ final class AssistantPanelController {
         )
         state.onCaptureEditingChanged = { [weak panel] editing in
             panel?.isMovableByWindowBackground = !editing
+            if editing { panel?.makeKey() }
         }
         state.onDismiss = { [weak self] in self?.hide() }
         state.onRelaunch = { Self.relaunch() }
@@ -2680,7 +2694,16 @@ struct AssistantPanelView: View {
 
     private var captureColumn: some View {
         Group {
-            if state.captureEditing, let image = state.editedCaptureImage ?? state.captureImage {
+            if state.showingCaptureHistory {
+                CaptureHistoryView(
+                    entries: state.captureHistory,
+                    search: $state.captureHistorySearch,
+                    onOpen: { state.onOpenCaptureHistory?($0) },
+                    onDelete: { state.onDeleteCaptureHistory?($0) },
+                    onClear: { state.onClearCaptureHistory?() },
+                    onClose: { state.showingCaptureHistory = false }
+                )
+            } else if state.captureEditing, let image = state.editedCaptureImage ?? state.captureImage {
                 CaptureMarkupEditor(
                     image: image,
                     onCancel: { state.captureEditing = false },
@@ -2699,6 +2722,7 @@ struct AssistantPanelView: View {
 
     private var capturePreviewColumn: some View {
         VStack(spacing: 6) {
+            CaptureModeBar(state: state)
             if let image = state.captureImage {
                 Group {
                     if let edited = state.editedCaptureImage {
@@ -2761,6 +2785,14 @@ struct AssistantPanelView: View {
                             .onTapGesture {
                                 state.captureEditing = true
                             }
+                            .onDrag {
+                                CaptureDragProvider.itemProvider(
+                                    image: state.imageForClipboard,
+                                    url: state.captureURL,
+                                    preferImagePixels: state.editedCaptureImage != nil && state.clipboardChoice == .original,
+                                    attachmentKind: state.attachmentKind
+                                )
+                            }
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -2788,6 +2820,9 @@ struct AssistantPanelView: View {
                 }
                 if state.captureTray.count > 1 {
                     captureTrayStrip
+                }
+                if state.attachmentKind != .file {
+                    CapturePreviewActionBar(state: state)
                 }
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
@@ -2864,6 +2899,14 @@ struct AssistantPanelView: View {
                                   lineWidth: isSelected ? 2 : 1))
                 .contentShape(Rectangle())
                 .onTapGesture { onOpen?() }
+                .onDrag {
+                    CaptureDragProvider.itemProvider(
+                        image: image,
+                        url: state.captureURL,
+                        preferImagePixels: onOpen == nil,
+                        attachmentKind: .capture
+                    )
+                }
                 .help(help)
             Button(action: onSelect) {
                 HStack(spacing: 6) {

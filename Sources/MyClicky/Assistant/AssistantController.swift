@@ -14,14 +14,14 @@ final class AssistantController {
     private let gmailCleanupHotkey = AssistantHotkeyMonitor(keyCode: 5) // ⌥⌘G
     private let speech = SpeechService()
     private let capture = ScreenCaptureService()
-    private let panel = AssistantPanelController()
+    let panel = AssistantPanelController()
     private let ring = HighlightRingController()
     private let synthesizer = AVSpeechSynthesizer()
     private let googleAuth = GoogleAuthService()
     private let spotify = SpotifyService()
     private let confirmPanel = ConfirmActionPanelController()
-    private let toast = ToastController()
-    private let hud = HUDController()
+    let toast = ToastController()
+    let hud = HUDController()
     private let remote = RemoteControlService()
     private let classRecorder = ClassRecorder()
     private let whatsappUnread = WhatsAppUnreadWatcher()
@@ -86,6 +86,8 @@ final class AssistantController {
     private let speechDelegate = SpeechDelegate()
     /// Called when the iOS remote asks to start a region capture (key "5").
     var onCaptureRequest: (() -> Void)?
+    var onWindowCaptureRequest: (() -> Void)?
+    var onTimedCaptureRequest: ((Int) -> Void)?
 
     /// Shows a fresh region capture in the panel's Capture + Dictate tab and
     /// puts it on the clipboard alongside the latest dictation. Also the
@@ -139,12 +141,13 @@ final class AssistantController {
         // Only pixels can be "edited in Preview and reloaded" — a folder or
         // a PDF changing on disk means nothing to the icon we show for it.
         if kind == .file { captureFileWatcher.stop() } else { captureFileWatcher.start(url: url) }
+        recordCaptureInHistory(url: url, kind: kind, image: image)
     }
 
     /// Writes the current preview's state (promoted image, edited version,
     /// clipboard choice) back onto its tray entry so it survives switching
     /// to another item and back.
-    private func saveCurrentCaptureIntoTray() {
+    func saveCurrentCaptureIntoTray() {
         guard let id = panel.state.captureTraySelection,
               let index = panel.state.captureTray.firstIndex(where: { $0.id == id }),
               let image = panel.state.captureImage else { return }
@@ -155,7 +158,7 @@ final class AssistantController {
 
     /// A tray thumbnail was clicked: that item becomes the current preview,
     /// gets the file watcher, and goes on the clipboard.
-    private func selectCaptureItem(_ id: UUID) {
+    func selectCaptureItem(_ id: UUID) {
         guard id != panel.state.captureTraySelection,
               let item = panel.state.captureTray.first(where: { $0.id == id }) else { return }
         saveCurrentCaptureIntoTray()
@@ -297,7 +300,7 @@ final class AssistantController {
         addAskAttachments(items, via: via)
     }
 
-    private func addAskAttachments(_ items: [(image: NSImage, name: String)], via: String) {
+    func addAskAttachments(_ items: [(image: NSImage, name: String)], via: String) {
         guard !items.isEmpty else { return }
         guard panel.state.askAcceptsImages else {
             hud.report("Images require Claude — switch Ask to Claude to attach one.", ok: false)
@@ -424,6 +427,7 @@ final class AssistantController {
         } else {
             captureFileWatcher.start(url: newURL)
         }
+        renameCaptureInHistory(from: oldURL, to: newURL)
         return true
     }
 
@@ -1252,6 +1256,7 @@ final class AssistantController {
         panel.state.onDiscardCaptureVersion = { [weak self] which in self?.discardCaptureVersion(which) }
         panel.state.onRenameCapture = { [weak self] name in self?.renameCapture(to: name) ?? false }
         panel.state.onAttachFile = { [weak self] in self?.attachFileFromMac() }
+        wireCaptureFeatures()
         panel.state.onAttachToAsk = { [weak self] in self?.attachImagesToAsk() }
         panel.state.askHistory = AskHistoryStore.load()
         panel.state.onRestoreHistory = { [weak self] entry in self?.restoreFromHistory(entry) }
@@ -1992,7 +1997,7 @@ final class AssistantController {
     /// (used by the iOS remote, which records on the phone). `full` also
     /// restores the whole card (no dot, no strip, stretched tall) so an
     /// answer asked from the phone is readable the moment it lands.
-    private func showPanel(listening: Bool = false, full: Bool = false) {
+    func showPanel(listening: Bool = false, full: Bool = false) {
         let cursor = NSEvent.mouseLocation
         let screen = NSScreen.screens.first(where: { NSMouseInRect(cursor, $0.frame, false) }) ?? NSScreen.main
         guard let screen else { return }
@@ -2604,7 +2609,7 @@ final class AssistantController {
     /// pasteboard item carrying both image and text representations, so ⌘V
     /// pastes the image into image-aware apps and the text into text fields.
     @discardableResult
-    private func copyPairToClipboard(ifUnchangedSince expectedChangeCount: Int? = nil) -> Int? {
+    func copyPairToClipboard(ifUnchangedSince expectedChangeCount: Int? = nil) -> Int? {
         let text = panel.state.dictationText
         let image = panel.state.imageForClipboard
         guard image != nil || !text.isEmpty else { return nil }
