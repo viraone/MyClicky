@@ -905,7 +905,12 @@ final class AssistantState: ObservableObject {
     /// Last dictation result (on the clipboard, paired with the capture if any).
     @Published var dictationText = ""
     /// Last region capture (saved to disk; on the clipboard, paired with the dictation if any).
-    @Published var captureImage: NSImage?
+    @Published var captureImage: NSImage? {
+        // A new or re-picked screenshot comes to the front, over Design.
+        didSet { if captureImage != nil { designing = false } }
+    }
+    /// The Capture tab is showing the Design editor instead of the screenshot.
+    @Published var designing = false
     @Published var captureURL: URL?
     /// Where the preview came from. `.capture` is a region grab; the other
     /// two arrive via the + menu ("Files and folders"). A `.file` is anything

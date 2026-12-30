@@ -258,8 +258,20 @@ final class ExtensionManagerTests: XCTestCase {
             .appendingPathComponent("examples/extensions/hello-peeky")
         try XCTSkipUnless(FileManager.default.fileExists(atPath: example.appendingPathComponent("manifest.json").path))
 
+        // The example speaks out loud. Install a copy with that line switched off, so tests stay silent.
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("PeekyQuiet-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: true)
+        let quiet = temp.appendingPathComponent("hello-peeky")
+        try FileManager.default.copyItem(at: example, to: quiet)
+        let script = quiet.appendingPathComponent("scripts/hello.sh")
+        let source = try String(contentsOf: script, encoding: .utf8)
+        XCTAssertTrue(source.contains("\nsay "), "the example speaks some other way now; keep the test silent")
+        // A plain write keeps the script's executable bit.
+        try Data(source.replacingOccurrences(of: "\nsay ", with: "\n: say ").utf8).write(to: script)
+
         let manager = ExtensionManager(root: root)
-        let loaded = try manager.install(folder: example)
+        let loaded = try manager.install(folder: quiet)
         XCTAssertNil(loaded.error)
         XCTAssertEqual(loaded.id, "hello-peeky")
         XCTAssertEqual(manager.registry.verbs, ["say_hello"])

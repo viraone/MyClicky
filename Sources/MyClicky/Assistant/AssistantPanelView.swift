@@ -348,7 +348,7 @@ struct AssistantPanelView: View {
             // Thin rule under the tabs, as a terminal draws under its tab row.
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
             // Flyer Maker has no mic or prompt, so it takes the strip's and the bar's room.
-            if state.tab != .flyerMaker { phaseStrip }
+            if state.tab != .flyerMaker && !isDesigning { phaseStrip }
             if let message = state.coachMessage {
                 coachCard(message)
                     .animation(.easeInOut(duration: 0.25), value: state.coachMessage)
@@ -405,7 +405,7 @@ struct AssistantPanelView: View {
                 if state.tab == .ask { state.onPasteIntoAsk?() }
             }
             Spacer(minLength: 0)
-            if state.tab != .flyerMaker { bottomBar }
+            if state.tab != .flyerMaker && !isDesigning { bottomBar }
         }
         // Extra room on the right for the edge chevron.
         .padding(.leading, 18)
@@ -589,9 +589,24 @@ struct AssistantPanelView: View {
         state.status == .listening || state.errorText != nil || !state.dictationText.isEmpty
     }
 
+    private var isDesigning: Bool { state.tab == .captureDictate && state.designing }
+
     private var captureDictateTab: some View {
         Group {
-            if state.captureImage != nil {
+            if state.designing {
+                DesignView(
+                    onClose: { state.designing = false },
+                    onAppear: {
+                        // Dragging on the canvas must not drag the window, and the
+                        // panel needs the keyboard for shortcuts.
+                        state.onCaptureEditingChanged?(true)
+                        DispatchQueue.main.async {
+                            if state.size == .normal || state.size == .half { state.onSetSize?(.tall) }
+                        }
+                    },
+                    onDisappear: { state.onCaptureEditingChanged?(false) }
+                )
+            } else if state.captureImage != nil {
                 // Once there's a capture it takes center stage, with the
                 // dictation (live transcript or final text) directly beneath
                 // only while there is one to show.
@@ -924,6 +939,20 @@ struct AssistantPanelView: View {
                         .buttonStyle(.plain)
                         .foregroundStyle(.cyan)
                         .help("Open the image editor to add text, shapes, arrows, and more")
+                        Button {
+                            if let picture = state.imageForClipboard {
+                                DesignEditorModel.shared.startFromImage(
+                                    picture,
+                                    name: state.captureURL?.deletingPathExtension().lastPathComponent ?? "Screenshot")
+                                state.designing = true
+                            }
+                        } label: {
+                            Label("Design", systemImage: "paintpalette")
+                                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.cyan)
+                        .help("Make a design from this screenshot: resize, add text, frames, mockups and more")
                     }
                 }
             } else {

@@ -11,6 +11,7 @@ final class FlyerMakerModel: ObservableObject {
     @Published private(set) var busy: Set<UUID> = []
     @Published private(set) var preview: CGImage?
     @Published var notice: String?
+    @Published private(set) var savedMark: FlyerSavedMark?
 
     let folder: URL
     private var sharpen: Task<Void, Never>?
@@ -20,6 +21,7 @@ final class FlyerMakerModel: ObservableObject {
         let document = FlyerMakerStore.load(from: folder) ?? FlyerMakerDocument(show: FlyerShow(), comics: [])
         show = document.show
         comics = document.comics
+        savedMark = FlyerMakerStore.loadSavedMark(from: folder)
         for comic in comics {
             if let cutout = comic.cutout {
                 let cutoutURL = FlyerMakerStore.cutoutURL(named: cutout, in: folder)
@@ -42,6 +44,25 @@ final class FlyerMakerModel: ObservableObject {
         for comic in comics where comic.cutout == nil && !comic.usedOriginalPhoto {
             processCutout(for: comic.id)
         }
+    }
+
+    var document: FlyerMakerDocument {
+        FlyerMakerDocument(show: show, comics: comics)
+    }
+
+    var savedFileURL: URL? {
+        savedMark.map { URL(fileURLWithPath: $0.path) }
+    }
+
+    var hasUnsavedChanges: Bool {
+        guard let savedMark else { return true }
+        guard FileManager.default.fileExists(atPath: savedMark.path) else { return true }
+        return FlyerMakerStore.fingerprint(document) != FlyerMakerStore.fingerprint(savedMark.document)
+    }
+
+    func markSaved(_ document: FlyerMakerDocument, to url: URL) {
+        savedMark = FlyerSavedMark(document: document, path: url.path)
+        FlyerMakerStore.writeSavedMark(savedMark!, to: folder)
     }
 
     func addComic(photoURL: URL) {

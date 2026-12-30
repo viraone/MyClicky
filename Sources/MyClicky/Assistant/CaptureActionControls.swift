@@ -20,6 +20,10 @@ struct CaptureModeBar: View {
             pill("5s", symbol: "timer") {
                 state.onTriggerTimedCapture?(5)
             }
+            pill("Design", symbol: "paintpalette") {
+                state.showingCaptureHistory = false
+                state.designing = true
+            }
             Spacer(minLength: 4)
             pill(historyLabel, symbol: "clock.arrow.circlepath", highlighted: state.showingCaptureHistory) {
                 state.showingCaptureHistory.toggle()
