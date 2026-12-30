@@ -979,6 +979,11 @@ final class AssistantState: ObservableObject {
     @Published var captureEditing = false {
         didSet { onCaptureEditingChanged?(captureEditing) }
     }
+    /// A tab picked by hand. Capture means the screenshots, so it also leaves Design.
+    func open(_ picked: AssistantTab) {
+        if picked == .captureDictate { designing = false }
+        tab = picked
+    }
     /// Which version is on the clipboard once there are two to choose from.
     /// Defaults to the edited one, since that's what the user just changed.
     @Published var clipboardChoice: CaptureClipboardChoice = .edited
@@ -1578,6 +1583,14 @@ final class AssistantPanelController {
                 state?.shouldLowerForBackgroundClick == true
             }
         )
+        panel.isTitleArea = { [weak state, weak panel] point in
+            guard let state, !state.collapsed, !state.strip, let content = panel?.contentView else { return false }
+            let card = content.bounds.insetBy(dx: Self.glowMargin, dy: Self.glowMargin)
+            let fromTop = card.maxY - point.y
+            // The top edge and the corners are resize grips.
+            return fromTop > 9 && fromTop < KeyablePanel.titleStripHeight
+                && point.x > card.minX + 32 && point.x < card.maxX - 32
+        }
         state.onCaptureEditingChanged = { [weak panel] editing in
             panel?.isMovableByWindowBackground = !editing
             if editing { panel?.makeKey() }
@@ -1766,6 +1779,51 @@ final class KeyablePanel: NSPanel {
     var onToggleCodeExpand: (() -> Bool)?
     /// ⌘+/⌘-/⌘0 in the Code editor. Positive/negative values zoom; zero resets.
     var onCodeZoom: ((Int) -> Bool)?
+
+    /// Height of the card's top row, which drags the window like a title bar.
+    static let titleStripHeight: CGFloat = 56
+    /// Whether a press at this window point may start a window drag.
+    var isTitleArea: ((NSPoint) -> Bool)?
+    /// Where the pointer is on screen; tests replace it.
+    var pointerLocation: () -> NSPoint = { NSEvent.mouseLocation }
+    /// The pointer and window origin at a title press, and whether it has become a drag.
+    private var titlePress: (pointer: NSPoint, origin: NSPoint, dragging: Bool)?
+
+    /// AppKit's background dragging does not move this window through its SwiftUI content,
+    /// so the top row moves it here. A press that stays put still clicks as usual.
+    override func sendEvent(_ event: NSEvent) {
+        switch event.type {
+        case .leftMouseDown:
+            titlePress = isTitleArea?(event.locationInWindow) == true
+                ? (pointerLocation(), frame.origin, false) : nil
+        case .leftMouseDragged:
+            if var press = titlePress {
+                let pointer = pointerLocation()
+                let dx = pointer.x - press.pointer.x, dy = pointer.y - press.pointer.y
+                if press.dragging || hypot(dx, dy) > Self.backgroundDragSlop {
+                    press.dragging = true
+                    titlePress = press
+                    setFrameOrigin(NSPoint(x: press.origin.x + dx, y: press.origin.y + dy))
+                    return
+                }
+            }
+        case .leftMouseUp:
+            let dragged = titlePress?.dragging == true
+            titlePress = nil
+            // Let go far outside, so a button where the drag began does not fire.
+            if dragged, let away = NSEvent.mouseEvent(
+                with: .leftMouseUp, location: NSPoint(x: -10_000, y: -10_000),
+                modifierFlags: event.modifierFlags, timestamp: event.timestamp,
+                windowNumber: windowNumber, context: nil, eventNumber: event.eventNumber,
+                clickCount: event.clickCount, pressure: 0) {
+                super.sendEvent(away)
+                return
+            }
+        default:
+            break
+        }
+        super.sendEvent(event)
+    }
 
     func enableTransparentMarginPassthrough(
         interactiveRegion: @escaping (NSPoint, NSRect) -> Bool,

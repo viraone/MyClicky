@@ -52,7 +52,7 @@ struct DesignView: View {
         }
         // Peeky's panel is dark whatever the Mac's appearance (same as Flyer Maker).
         .environment(\.colorScheme, .dark)
-        .modifier(DesignKeys(model: model))
+        .modifier(DesignKeys(model: model, onExit: onClose))
         .onAppear { onAppear() }
         .onDisappear {
             model.saveNow()

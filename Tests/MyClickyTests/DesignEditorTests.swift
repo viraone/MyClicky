@@ -1,5 +1,6 @@
 import XCTest
 import AppKit
+import Combine
 @testable import MyClicky
 
 @MainActor
@@ -109,6 +110,20 @@ final class DesignEditorTests: XCTestCase {
         XCTAssertEqual(model.document.height, 20, accuracy: 0.01)
         XCTAssertEqual(model.page.elements.count, 1)
         XCTAssertEqual(model.page.elements[0].kind, .image)
+    }
+
+    func testEndGesturePublishesSoUndoButtonEnables() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = DesignEditorModel(root: root)
+        model.beginGesture()
+        model.change { $0.name = "Moved" }
+        var fired = 0
+        let watch = model.objectWillChange.sink { fired += 1 }
+        model.endGesture()
+        XCTAssertGreaterThan(fired, 0)
+        XCTAssertTrue(model.canUndo)
+        watch.cancel()
     }
 
     func testDocumentIsSavedAndReloaded() throws {

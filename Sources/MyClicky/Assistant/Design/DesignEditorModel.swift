@@ -86,6 +86,7 @@ final class DesignEditorModel: ObservableObject {
         guard let start = gestureStart else { return }
         gestureStart = nil
         guard start != document else { return }
+        objectWillChange.send()
         undoStack.append(start)
         if undoStack.count > 60 { undoStack.removeFirst() }
         redoStack.removeAll()

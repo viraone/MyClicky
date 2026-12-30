@@ -16,8 +16,13 @@ struct DesignTopBar: View {
     var body: some View {
         HStack(spacing: 8) {
             if let onClose {
-                Button(action: onClose) { Image(systemName: "chevron.left") }
-                    .help("Back to screenshots")
+                Button(action: onClose) {
+                    Label("Back to Capture", systemImage: "chevron.left")
+                        .labelStyle(.titleAndIcon)
+                        .fixedSize()
+                }
+                .buttonStyle(.borderedProminent)
+                .help("Back to your screenshots (Esc). Your design is saved.")
             }
             newMenu
             openMenu
@@ -66,7 +71,7 @@ struct DesignTopBar: View {
             get: { model.document.name },
             set: { newValue in model.change { $0.name = newValue } }
         ))
-        .frame(width: 110)
+        .frame(width: 90)
     }
 
     private var sizeButton: some View {
@@ -127,6 +132,7 @@ struct DesignTopBar: View {
             Button("Fit") {
                 zoom = 1
             }
+            .fixedSize()
 
             Button {
                 zoom = min(4, zoom + 0.25)

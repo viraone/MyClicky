@@ -425,7 +425,7 @@ struct AssistantPanelView: View {
             } else {
                 ForEach(state.visibleTabs, id: \.self) { tab in
                     Button {
-                        state.tab = tab
+                        state.open(tab)
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: tab.icon)
@@ -454,7 +454,7 @@ struct AssistantPanelView: View {
         Menu {
             ForEach(state.visibleTabs, id: \.self) { tab in
                 Button {
-                    state.tab = tab
+                    state.open(tab)
                 } label: {
                     if state.tab == tab {
                         Label(tab.shortName, systemImage: "checkmark")
@@ -947,7 +947,7 @@ struct AssistantPanelView: View {
                                 state.designing = true
                             }
                         } label: {
-                            Label("Design", systemImage: "paintpalette")
+                            Label("Design this", systemImage: "paintpalette")
                                 .font(.system(size: 13, weight: .semibold, design: .monospaced))
                         }
                         .buttonStyle(.plain)

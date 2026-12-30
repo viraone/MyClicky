@@ -69,6 +69,7 @@ struct DesignPagesBar: View {
 
 struct DesignKeys: ViewModifier {
     let model: DesignEditorModel
+    var onExit: (() -> Void)? = nil
     @State private var monitor: Any?
 
     func body(content: Content) -> some View {
@@ -95,8 +96,26 @@ struct DesignKeys: ViewModifier {
 
     @MainActor
     private func handle(_ event: NSEvent) -> Bool {
-        if NSApp.keyWindow?.firstResponder is NSText { return false }
         let mods = event.modifierFlags.intersection([.command, .shift, .option, .control])
+
+        if event.keyCode == 53, event.window is KeyablePanel, !mods.contains(.command), !mods.contains(.option), !mods.contains(.control) {
+            if NSApp.keyWindow?.firstResponder is NSText {
+                NSApp.keyWindow?.makeFirstResponder(nil)
+                return true
+            }
+            if model.drawingMode || !model.selection.isEmpty {
+                model.drawingMode = false
+                model.selection = []
+                return true
+            }
+            if let onExit {
+                onExit()
+                return true
+            }
+            return false
+        }
+
+        if NSApp.keyWindow?.firstResponder is NSText { return false }
         let key = event.charactersIgnoringModifiers?.lowercased()
 
         if mods == .command {
@@ -137,13 +156,6 @@ struct DesignKeys: ViewModifier {
                     return true
                 default: break
                 }
-            }
-        }
-        if event.keyCode == 53 {
-            if model.drawingMode || !model.selection.isEmpty {
-                model.drawingMode = false
-                model.selection = []
-                return true
             }
         }
         return false
