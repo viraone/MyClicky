@@ -33,6 +33,12 @@ struct FlyerMakerDocument: Codable, Equatable {
     var comics: [FlyerComic] = []
 }
 
+/// What the flyer looked like when it was last saved as a PNG, and where the PNG went.
+struct FlyerSavedMark: Codable, Equatable {
+    var document: FlyerMakerDocument
+    var path: String
+}
+
 enum FlyerDateText {
     static let defaultDate: Date = {
         var calendar = Calendar(identifier: .gregorian)
@@ -166,5 +172,41 @@ enum FlyerMakerStore {
         if let cutout = comic.cutout {
             try? FileManager.default.removeItem(at: cutoutURL(named: cutout, in: folder))
         }
+    }
+
+    static func savedMarkURL(in folder: URL) -> URL {
+        return folder.appendingPathComponent("saved.json")
+    }
+
+    static func loadSavedMark(from folder: URL) -> FlyerSavedMark? {
+        let url = savedMarkURL(in: folder)
+        guard let data = try? Data(contentsOf: url) else {
+            return nil
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(FlyerSavedMark.self, from: data)
+    }
+
+    @discardableResult
+    static func writeSavedMark(_ mark: FlyerSavedMark, to folder: URL) -> Bool {
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            let data = try encoder.encode(mark)
+            try data.write(to: savedMarkURL(in: folder), options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    static func fingerprint(_ document: FlyerMakerDocument) -> Data? {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.sortedKeys]
+        return try? encoder.encode(document)
     }
 }

@@ -146,8 +146,31 @@ struct FlyerMakerView: View {
 
     private var actionBar: some View {
         VStack(spacing: 7) {
+            if model.hasUnsavedChanges {
+                saveButton
+            } else {
+                savedCard
+            }
+            HStack(spacing: 7) {
+                secondaryButton("Copy image", icon: "doc.on.doc", action: copyPNG)
+                secondaryButton("Mark up", icon: "pencil.tip.crop.circle", action: openInCapture)
+                    .help("Open the flyer in Peeky Capture")
+            }
+        }
+        .disabled(model.comics.isEmpty)
+        .opacity(model.comics.isEmpty ? 0.45 : 1)
+    }
+
+    private var saveButton: some View {
+        VStack(spacing: 6) {
+            if model.savedMark != nil {
+                Label("You have unsaved changes", systemImage: "exclamationmark.circle.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Color.orange)
+            }
             Button(action: savePNG) {
-                Label("Save flyer", systemImage: "square.and.arrow.down")
+                Label(model.savedMark == nil ? "Save flyer" : "Save changes",
+                      systemImage: "square.and.arrow.down")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(.black.opacity(0.85))
                     .frame(maxWidth: .infinity, minHeight: 40)
@@ -158,14 +181,32 @@ struct FlyerMakerView: View {
             }
             .buttonStyle(.plain)
             .help("Save a 1080 × 1350 PNG, ready for Instagram")
+        }
+    }
+
+    private var savedCard: some View {
+        VStack(spacing: 6) {
+            Label("Saved. No changes since.", systemImage: "checkmark.circle.fill")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Color.green)
+            Text(model.savedFileURL?.lastPathComponent ?? "")
+                .font(.system(size: 11))
+                .foregroundStyle(.white.opacity(0.5))
+                .lineLimit(1)
+                .truncationMode(.middle)
             HStack(spacing: 7) {
-                secondaryButton("Copy image", icon: "doc.on.doc", action: copyPNG)
-                secondaryButton("Mark up", icon: "pencil.tip.crop.circle", action: openInCapture)
-                    .help("Open the flyer in Peeky Capture")
+                secondaryButton("Show in Finder", icon: "folder") {
+                    if let url = model.savedFileURL {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
+                }
+                secondaryButton("Save again", icon: "square.and.arrow.down", action: savePNG)
             }
         }
-        .disabled(model.comics.isEmpty)
-        .opacity(model.comics.isEmpty ? 0.45 : 1)
+        .padding(10)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .fill(Color.green.opacity(0.1)))
     }
 
     private func secondaryButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
@@ -229,9 +270,14 @@ struct FlyerMakerView: View {
             model.notice = "Couldn't render the flyer."
             return
         }
+        let document = model.document
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.png]
         panel.nameFieldStringValue = suggestedFileName
+        if let last = model.savedFileURL {
+            panel.directoryURL = last.deletingLastPathComponent()
+            panel.nameFieldStringValue = last.lastPathComponent
+        }
         panel.canCreateDirectories = true
         panel.prompt = "Save"
         panel.level = .floating
@@ -239,6 +285,7 @@ struct FlyerMakerView: View {
             guard response == .OK, let url = panel.url else { return }
             let ok = FlyerRenderer.writePNG(image, to: url)
             Task { @MainActor in
+                if ok { model.markSaved(document, to: url) }
                 model.notice = ok ? "Saved \(url.lastPathComponent)" : "Couldn't save the PNG."
             }
         }
