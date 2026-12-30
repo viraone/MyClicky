@@ -907,10 +907,18 @@ final class AssistantState: ObservableObject {
     /// Last region capture (saved to disk; on the clipboard, paired with the dictation if any).
     @Published var captureImage: NSImage? {
         // A new or re-picked screenshot comes to the front, over Design.
-        didSet { if captureImage != nil { designing = false } }
+        didSet {
+            guard captureImage != nil, designing else { return }
+            designing = false
+            designPaused = true
+        }
     }
     /// The Capture tab is showing the Design editor instead of the screenshot.
-    @Published var designing = false
+    @Published var designing = false {
+        didSet { if designing { designPaused = false } }
+    }
+    /// A screenshot or another tab covered Design; it was not left on purpose. Offers the way back.
+    @Published var designPaused = false
     @Published var captureURL: URL?
     /// Where the preview came from. `.capture` is a region grab; the other
     /// two arrive via the + menu ("Files and folders"). A `.file` is anything
@@ -981,7 +989,11 @@ final class AssistantState: ObservableObject {
     }
     /// A tab picked by hand. Capture means the screenshots, so it also leaves Design.
     func open(_ picked: AssistantTab) {
-        if picked == .captureDictate { designing = false }
+        if picked == .captureDictate && designing {
+            // Picking Capture while in Design leaves it; coming from another tab only covers it.
+            designing = false
+            designPaused = tab != .captureDictate
+        }
         tab = picked
     }
     /// Which version is on the clipboard once there are two to choose from.

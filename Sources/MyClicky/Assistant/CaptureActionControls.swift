@@ -20,9 +20,18 @@ struct CaptureModeBar: View {
             pill("5s", symbol: "timer") {
                 state.onTriggerTimedCapture?(5)
             }
-            pill("Design", symbol: "paintpalette") {
-                state.showingCaptureHistory = false
-                state.designing = true
+            if state.designPaused {
+                pill("Back to your design", symbol: "paintpalette", filled: true) {
+                    state.showingCaptureHistory = false
+                    state.designing = true
+                }
+                .fixedSize()
+                .help("Your design is saved. Click to carry on with it.")
+            } else {
+                pill("Design", symbol: "paintpalette") {
+                    state.showingCaptureHistory = false
+                    state.designing = true
+                }
             }
             Spacer(minLength: 4)
             pill(historyLabel, symbol: "clock.arrow.circlepath", highlighted: state.showingCaptureHistory) {
@@ -35,7 +44,7 @@ struct CaptureModeBar: View {
         state.captureHistory.isEmpty ? "History" : "History (\(state.captureHistory.count))"
     }
 
-    private func pill(_ title: String, symbol: String, highlighted: Bool = false, action: @escaping () -> Void) -> some View {
+    private func pill(_ title: String, symbol: String, highlighted: Bool = false, filled: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: symbol)
@@ -43,10 +52,13 @@ struct CaptureModeBar: View {
                 Text(title)
             }
             .font(.system(size: 11.5, design: .monospaced))
-            .foregroundStyle(highlighted ? Color.cyan : Color.white.opacity(0.85))
+            .foregroundStyle(filled ? Color.white : (highlighted ? Color.cyan : Color.white.opacity(0.85)))
             .padding(.horizontal, 8)
             .frame(minHeight: 26)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(0.08)))
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(filled ? Color.accentColor : Color.white.opacity(0.08))
+            )
         }
         .buttonStyle(.plain)
     }
