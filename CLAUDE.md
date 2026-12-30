@@ -14,7 +14,7 @@ reviews the diff, and does not read project source itself. The rules are the one
 
 **The Mac Studio is the default worker. The cloud needs a reason.** Viradeth paid about $10,000 for it and wants it
 used as much as possible; Claude's tokens and cloud DeepSeek (paid from his DeepSeek key) are the billed things. The
-worker the gateway tools call "qwen" is Qwen3.8-Flash-Next on the Studio, on live trial since 2026-11-21 (the local DeepSeek V4-Flash was deleted on 2026-12-22, so when Qwen fails the task goes to cloud DeepSeek; Claude does not switch models on
+worker the gateway tools call "qwen" is Qwen4-35B-A3B (8-bit) on the Studio, chosen by Viradeth on 2026-12-30 (the local DeepSeek V4-Flash was deleted on 2026-12-22, so when Qwen fails the task goes to cloud DeepSeek; Claude does not switch models on
 its own, Viradeth decides). The key is read from a private file, never printed; the MacBook Qwen is retired. It sees
 only the files you list and reads about 400 tokens a second, so each 60 KB adds about 45 s before it writes.
 

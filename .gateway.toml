@@ -7,8 +7,8 @@
 #   model    = "mlx-community/Qwen3-Coder-Next-6bit"
 #   api_key  = "local"
 base_url     = "http://mac-studio:8000/v1"
-# Live trial since 2026-11-21: Qwen3.8-Flash-Next (6 of 6 trial tasks in beezer passed first time, about half the time).
-model        = "Qwen3.8-Flash-Next-oQ4e-mtp"
+# Viradeth chose Qwen4 35B for this project on 2026-12-30. Before that: "Qwen3.8-Flash-Next-oQ4e-mtp".
+model        = "Qwen4-35B-A3B-MLX-8bit"
 api_key_file = "~/.config/omlx-studio/api_key"
 temperature = 0.2
 max_tokens = 16000
