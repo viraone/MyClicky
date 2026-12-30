@@ -7,6 +7,8 @@ struct DesignView: View {
     var onDisappear: () -> Void = {}
     @State private var zoom = 1.0
     @AppStorage("designChatOpen") private var chatOpen = true
+    @AppStorage("designChatWidth") private var chatWidth = DesignChatWidth.normal
+    @State private var dragStart: Double?
     @ObservedObject var chat: DesignChatModel = .shared
 
     var body: some View {
@@ -15,9 +17,10 @@ struct DesignView: View {
                 .padding(.vertical, 6)
             Divider()
             GeometryReader { geo in
-                let narrow = geo.size.width < 1100
+                let width = DesignChatWidth.clamp(chatWidth, total: geo.size.width)
+                let remaining = geo.size.width - (chatOpen ? width : 0)
                 HStack(spacing: 0) {
-                    if !(chatOpen && geo.size.width < 700) {
+                    if !(chatOpen && remaining < 400) {
                         DesignAddPanel(model: model)
                         Divider()
                     }
@@ -37,7 +40,7 @@ struct DesignView: View {
                             .padding(.trailing, 8)
                         }
                     }
-                    if !(chatOpen && narrow) {
+                    if !(chatOpen && remaining < 800) {
                         Divider()
                         DesignInspector(model: model) { e -> AnyView in
                             AnyView(
@@ -53,8 +56,11 @@ struct DesignView: View {
                         }
                     }
                     if chatOpen {
-                        Divider()
-                        DesignChatPanel(model: model, chat: chat) {
+                        DesignChatSash(
+                            onDrag: { resizeChat($0, total: geo.size.width) },
+                            onReset: { chatWidth = DesignChatWidth.normal }
+                        )
+                        DesignChatPanel(model: model, chat: chat, width: width) {
                             chatOpen = false
                         }
                     }
@@ -85,6 +91,24 @@ struct DesignView: View {
         .onDisappear {
             model.saveNow()
             onDisappear()
+        }
+    }
+
+    /// Like VS Code: drag to widen, and dragging far past the smallest size closes the panel.
+    private func resizeChat(_ delta: CGFloat?, total: Double) {
+        guard let delta else {
+            dragStart = nil
+            return
+        }
+        let start = dragStart ?? DesignChatWidth.clamp(chatWidth, total: total)
+        dragStart = start
+        let wanted = start + Double(delta)
+        if DesignChatWidth.closes(wanted) {
+            chatWidth = start // it comes back at the size it had
+            dragStart = nil
+            chatOpen = false
+        } else {
+            chatWidth = DesignChatWidth.clamp(wanted, total: total)
         }
     }
 }

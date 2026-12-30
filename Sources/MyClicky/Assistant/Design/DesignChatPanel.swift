@@ -6,6 +6,7 @@ struct DesignChatPanel: View {
     @ObservedObject var model: DesignEditorModel
     @ObservedObject var chat: DesignChatModel
     @ObservedObject var settings: DesignChatSettings
+    var width: CGFloat
     var onClose: () -> Void
     var pasteboard: NSPasteboard = .general
     @State private var showingSettings = false
@@ -13,9 +14,10 @@ struct DesignChatPanel: View {
     @FocusState private var composerFocused: Bool
     @State private var pasteMonitor: Any?
 
-    init(model: DesignEditorModel, chat: DesignChatModel, onClose: @escaping () -> Void) {
+    init(model: DesignEditorModel, chat: DesignChatModel, width: CGFloat = 300, onClose: @escaping () -> Void) {
         self.model = model
         self.chat = chat
+        self.width = width
         self.onClose = onClose
         _settings = ObservedObject(wrappedValue: chat.settings)
     }
@@ -76,7 +78,7 @@ struct DesignChatPanel: View {
                 }
             }
         }
-        .frame(width: 300)
+        .frame(width: width)
     }
 
     private var header: some View {
