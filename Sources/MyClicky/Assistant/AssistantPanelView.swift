@@ -347,7 +347,8 @@ struct AssistantPanelView: View {
             .zIndex(1)
             // Thin rule under the tabs, as a terminal draws under its tab row.
             Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
-            phaseStrip
+            // Flyer Maker has no mic or prompt, so it takes the strip's and the bar's room.
+            if state.tab != .flyerMaker { phaseStrip }
             if let message = state.coachMessage {
                 coachCard(message)
                     .animation(.easeInOut(duration: 0.25), value: state.coachMessage)
@@ -384,6 +385,11 @@ struct AssistantPanelView: View {
                     terminalTab
                 case .createImage:
                     CreateImageView(model: state.createImage, accent: state.accent)
+                case .flyerMaker:
+                    FlyerMakerView(model: state.flyerMaker, accent: state.accent,
+                                   onOpenInCapture: { image, url in state.onFlyerOpenInCapture?(image, url) })
+                        // The form and preview need room the normal-height panel doesn't have.
+                        .onAppear { DispatchQueue.main.async { if !state.isTall { state.onSetSize?(.tall) } } }
                 case .documentary:
                     CodeDocumentaryView(model: state.documentary, accent: state.accent)
                 case .extensions:
@@ -399,7 +405,7 @@ struct AssistantPanelView: View {
                 if state.tab == .ask { state.onPasteIntoAsk?() }
             }
             Spacer(minLength: 0)
-            bottomBar
+            if state.tab != .flyerMaker { bottomBar }
         }
         // Extra room on the right for the edge chevron.
         .padding(.leading, 18)
@@ -2477,6 +2483,7 @@ struct AssistantPanelView: View {
         case .talk: ""
         case .terminal: "Type a command…"
         case .createImage: "Describe the picture…"
+        case .flyerMaker: ""
         case .documentary: state.documentary.isShowingFilm ? "Ask about this moment…" : "Paste a file path, or drop a file above…"
         case .extensions: "Search the marketplace…"
         case .code: state.codeProject == nil ? "Drop a project folder here, then ask…"
@@ -2503,7 +2510,7 @@ struct AssistantPanelView: View {
         case .code: "Ask about your code by voice"
         case .documentary: state.documentary.isShowingFilm ? "Ask about this moment by voice" : "Play a documentary first, then ask about it"
         case .createImage: "Describe a picture by voice"
-        case .terminal, .extensions: "Switch to a tab with a mic"
+        case .terminal, .extensions, .flyerMaker: "Switch to a tab with a mic"
         }
         return Button {
             state.onToggleRecording?()
@@ -3658,6 +3665,7 @@ struct AssistantPanelView: View {
         case .code: state.onAskCode?(text)
         case .terminal: state.terminal.view.send(txt: text + "\n")
         case .createImage: state.createImage.generate(text)
+        case .flyerMaker: break
         case .documentary:
             if state.documentary.isShowingFilm { state.documentary.ask(text) }
             else { _ = state.documentary.setSource(path: text) }
@@ -3675,6 +3683,7 @@ struct AssistantPanelView: View {
         case .code: "code"
         case .terminal: "terminal"
         case .createImage: "image"
+        case .flyerMaker: "flyer"
         case .documentary: "doc"
         case .extensions: "ext"
         }

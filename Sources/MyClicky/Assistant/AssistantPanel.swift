@@ -100,6 +100,9 @@ enum AssistantTab: String, CaseIterable {
     /// Describe a picture → Z-Image Turbo draws it right here on this Mac.
     /// Free and local: the description never leaves the machine.
     case createImage = "create_image"
+    /// The Flyer Maker: pick comic photos, type their names and the show
+    /// details, and save the 1080x1350 poster as a PNG.
+    case flyerMaker = "Flyer Maker"
     /// Pick a code file → Claude writes a documentary script → Manim +
     /// Kokoro render a narrated film locally. Only the script step is paid.
     case documentary = "Peeky Code Doc"
@@ -115,14 +118,15 @@ enum AssistantTab: String, CaseIterable {
         case .code: "chevron.left.forwardslash.chevron.right"
         case .terminal: "terminal"
         case .createImage: "photo.badge.plus"
+        case .flyerMaker: "photo.artframe"
         case .documentary: "film.stack"
         case .extensions: "puzzlepiece.extension"
         }
 
     }
 
-    /// Tabs with a mic: everything but the terminal and extensions.
-    var takesVoice: Bool { self != .terminal && self != .extensions }
+    /// Tabs with a mic: everything but the terminal, extensions and Flyer Maker.
+    var takesVoice: Bool { self != .terminal && self != .extensions && self != .flyerMaker }
 
     /// One-word name for the half-width column's tab bar.
     var shortName: String {
@@ -133,6 +137,7 @@ enum AssistantTab: String, CaseIterable {
         case .code: "Code"
         case .terminal: "Term"
         case .createImage: "Image"
+        case .flyerMaker: "Flyer"
         case .documentary: "Doc"
         case .extensions: "Ext"
         }
@@ -658,6 +663,7 @@ final class AssistantState: ObservableObject {
     let terminal = TerminalSession()
     let documentary = CodeDocumentaryModel()
     let createImage = CreateImageModel()
+    let flyerMaker = FlyerMakerModel()
     var onRestartTerminal: (() -> Void)?
 
     /// The file as it currently is on disk (after any Peeky saves).
@@ -1009,6 +1015,8 @@ final class AssistantState: ObservableObject {
     var onStop: (() -> Void)?
     /// Re-copies the current capture + dictation pair to the clipboard.
     var onCopyAgain: (() -> Void)?
+    /// Flyer Maker: opens the rendered poster in Peeky Capture.
+    var onFlyerOpenInCapture: ((NSImage, URL) -> Void)?
     /// Saves pixels produced by Peeky's inline capture editor.
     var onSaveCaptureEdit: ((NSImage) -> Bool)?
     /// Prevents annotation drags from moving the containing borderless panel.
@@ -1916,7 +1924,7 @@ final class KeyablePanel: NSPanel {
     }
 }
 
-extension NSOpenPanel {
+extension NSSavePanel {
     /// Presents an AppKit service-hosted picker without letting its clicks
     /// trigger Peeky's global "clicked another app" lowering behavior.
     func beginForPeeky(completionHandler: @escaping (NSApplication.ModalResponse) -> Void) {
@@ -1938,4 +1946,3 @@ extension NSOpenPanel {
 final class QuestionDraft: ObservableObject {
     @Published var text = ""
 }
-

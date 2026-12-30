@@ -1161,6 +1161,9 @@ final class AssistantController {
         }
         panel.state.onStop = { [weak self] in self?.stop() }
         panel.state.onCopyAgain = { [weak self] in self?.copyPairToClipboard() }
+        panel.state.onFlyerOpenInCapture = { [weak self] image, url in
+            self?.showCapture(image: image, url: url, kind: .image)
+        }
         panel.state.onSaveCaptureEdit = { [weak self] image in self?.saveCaptureEdit(image) ?? false }
         panel.state.onDismissCapture = { [weak self] in self?.removeCurrentCapture() }
         panel.state.onSelectCaptureItem = { [weak self] id in self?.selectCaptureItem(id) }
@@ -1396,6 +1399,7 @@ final class AssistantController {
             case "ASK" where self.codeTabPinned: break
             case "ASK" where self.documentaryShowing: break
             case "DOC": self.panel.state.tab = .documentary
+            case "FLYER": self.panel.state.tab = .flyerMaker
             default: self.panel.state.tab = .ask
             }
         }
@@ -2438,7 +2442,7 @@ final class AssistantController {
         case .talk: .talk
         case .documentary: .documentary
         case .createImage: .createImage
-        case .code, .terminal, .extensions: .code
+        case .code, .terminal, .extensions, .flyerMaker: .code
         }
         if kind == .documentary {
             let doc = panel.state.documentary
