@@ -225,6 +225,27 @@ struct AnthropicService {
         return cleaned
     }
 
+    func transformText(_ text: String, instruction: String) async throws -> String {
+        let system = "You edit short text for a graphic design. Apply the instruction to the text. Reply with only the new text: no quotes, no explanation. Keep the line breaks unless the instruction needs otherwise."
+        let userMessage = "Instruction: \(instruction)\n\nText:\n\(text)"
+        let body: [String: Any] = [
+            "model": model,
+            "max_tokens": 1000,
+            "output_config": ["effort": "low"],
+            "system": system,
+            "messages": [["role": "user", "content": userMessage]],
+        ]
+        let request = try makeRequest(body: body, timeout: 30)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let reason = Self.refusalReason(from: data) { throw ServiceError.refused(reason) }
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+              let text = Self.answerText(from: data), !text.isEmpty else {
+            throw ServiceError.emptyAnswer
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     // MARK: Peeky Code
 
     /// What one code question cost, as reported by the API. The cache
