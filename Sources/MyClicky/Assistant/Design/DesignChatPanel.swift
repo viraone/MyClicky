@@ -7,6 +7,8 @@ struct DesignChatPanel: View {
     @ObservedObject var chat: DesignChatModel
     @ObservedObject var settings: DesignChatSettings
     var width: CGFloat
+    var isWide: Bool
+    var onToggleWide: (() -> Void)?
     var onClose: () -> Void
     var pasteboard: NSPasteboard = .general
     @State private var showingSettings = false
@@ -14,10 +16,12 @@ struct DesignChatPanel: View {
     @FocusState private var composerFocused: Bool
     @State private var pasteMonitor: Any?
 
-    init(model: DesignEditorModel, chat: DesignChatModel, width: CGFloat = 300, onClose: @escaping () -> Void) {
+    init(model: DesignEditorModel, chat: DesignChatModel, width: CGFloat = 300, isWide: Bool = false, onToggleWide: (() -> Void)? = nil, onClose: @escaping () -> Void) {
         self.model = model
         self.chat = chat
         self.width = width
+        self.isWide = isWide
+        self.onToggleWide = onToggleWide
         self.onClose = onClose
         _settings = ObservedObject(wrappedValue: chat.settings)
     }
@@ -86,6 +90,13 @@ struct DesignChatPanel: View {
             Label("AI Chat", systemImage: "sparkles")
                 .font(.headline)
             Spacer()
+            if let onToggleWide {
+                Button(action: onToggleWide) {
+                    Image(systemName: isWide ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                }
+                .buttonStyle(.plain)
+                .help(isWide ? "Make the chat narrow" : "Make the chat wide")
+            }
             Button(action: { chat.clear(model.document.id) }) {
                 Image(systemName: "square.and.pencil")
             }

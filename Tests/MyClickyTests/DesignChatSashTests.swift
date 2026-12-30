@@ -18,6 +18,13 @@ final class DesignChatSashTests: XCTestCase {
         XCTAssertEqual(DesignChatWidth.clamp(500, total: 500), 260)
     }
 
+    func testToggled() {
+        XCTAssertEqual(DesignChatWidth.toggled(300, total: 1600), 640)
+        XCTAssertEqual(DesignChatWidth.toggled(640, total: 1600), 300)
+        XCTAssertEqual(DesignChatWidth.toggled(400, total: 1600), 300)
+        XCTAssertEqual(DesignChatWidth.toggled(300, total: 800), 440)
+    }
+
     func testCloses() {
         XCTAssertTrue(DesignChatWidth.closes(129))
         XCTAssertFalse(DesignChatWidth.closes(130))

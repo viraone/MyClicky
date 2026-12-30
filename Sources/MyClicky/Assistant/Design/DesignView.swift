@@ -60,7 +60,11 @@ struct DesignView: View {
                             onDrag: { resizeChat($0, total: geo.size.width) },
                             onReset: { chatWidth = DesignChatWidth.normal }
                         )
-                        DesignChatPanel(model: model, chat: chat, width: width) {
+                        DesignChatPanel(
+                            model: model, chat: chat, width: width,
+                            isWide: width > DesignChatWidth.normal,
+                            onToggleWide: { chatWidth = DesignChatWidth.toggled(width, total: geo.size.width) }
+                        ) {
                             chatOpen = false
                         }
                     }
