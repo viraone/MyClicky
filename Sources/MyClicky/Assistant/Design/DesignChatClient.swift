@@ -30,12 +30,18 @@ enum DesignChatClient {
         return try JSONSerialization.data(withJSONObject: object)
     }
 
-    private static func userContent(_ userText: String, _ jpeg: Data?) -> Any {
-        guard let jpeg else { return userText }
-        return [
-            ["type": "text", "text": userText],
-            ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + jpeg.base64EncodedString()]],
-        ]
+    private static func userContent(_ userText: String, _ jpeg: Data?, _ extraJpegs: [Data]) -> Any {
+        guard jpeg == nil, extraJpegs.isEmpty else {
+            var parts: [[String: Any]] = [["type": "text", "text": userText]]
+            if let jpeg {
+                parts.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + jpeg.base64EncodedString()]])
+            }
+            for data in extraJpegs {
+                parts.append(["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + data.base64EncodedString()]])
+            }
+            return parts
+        }
+        return userText
     }
 
     private static func tokenLimitKey(_ provider: DesignChatProvider) -> String {
@@ -58,6 +64,7 @@ enum DesignChatClient {
         system: String,
         userText: String,
         jpeg: Data?,
+        extraJpegs: [Data] = [],
         maxTokens: Int
     ) throws -> URLRequest {
         var request = URLRequest(url: try endpoint(baseURL, "/chat/completions"))
@@ -69,7 +76,7 @@ enum DesignChatClient {
             "model": model,
             "messages": [
                 ["role": "system", "content": system],
-                ["role": "user", "content": userContent(userText, jpeg)],
+                ["role": "user", "content": userContent(userText, jpeg, extraJpegs)],
             ],
             tokenLimitKey(provider): maxTokens,
         ]

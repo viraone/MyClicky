@@ -207,4 +207,60 @@ final class DesignChatPlanTests: XCTestCase {
         XCTAssertEqual(updated.height, 320, accuracy: 0.01)
         XCTAssertEqual(updated.y, 0, accuracy: 0.01)
     }
+
+    func testAddImageWithWidth() {
+        var document = DesignDocument()
+        document.pages[0].elements = []
+        let pageID = document.pages[0].id
+        let pictures: [Int: DesignChatPlan.Picture] = [
+            1: .init(file: "a.png", size: CGSize(width: 400, height: 200))
+        ]
+        let actions: [[String: Any]] = [
+            ["type": "add_image", "attachment": 1, "width": 200]
+        ]
+        let changed = DesignChatPlan.apply(actions, to: &document, pageID: pageID, pictures: pictures)
+        XCTAssertEqual(changed, 1)
+        XCTAssertEqual(document.pages[0].elements.count, 1)
+        let element = document.pages[0].elements[0]
+        XCTAssertEqual(element.kind, .image)
+        XCTAssertEqual(element.image.file, "a.png")
+        XCTAssertEqual(element.width, 200, accuracy: 0.01)
+        XCTAssertEqual(element.height, 100, accuracy: 0.01)
+        XCTAssertEqual(element.x, 440, accuracy: 0.01)
+        XCTAssertEqual(element.y, 490, accuracy: 0.01)
+    }
+
+    func testAddImageWithMissingAttachmentAddsNothing() {
+        var document = DesignDocument()
+        document.pages[0].elements = []
+        let pageID = document.pages[0].id
+        let pictures: [Int: DesignChatPlan.Picture] = [
+            1: .init(file: "a.png", size: CGSize(width: 400, height: 200))
+        ]
+        let actions: [[String: Any]] = [
+            ["type": "add_image", "attachment": 2]
+        ]
+        let changed = DesignChatPlan.apply(actions, to: &document, pageID: pageID, pictures: pictures)
+        XCTAssertEqual(changed, 0)
+        XCTAssertEqual(document.pages[0].elements.count, 0)
+    }
+
+    func testUpdateImageAttachmentSwapsFile() {
+        var document = DesignDocument()
+        var element = DesignElement(kind: .image)
+        element.image.file = "old.png"
+        element.width = 50
+        document.pages[0].elements = [element]
+        let pageID = document.pages[0].id
+        let pictures: [Int: DesignChatPlan.Picture] = [
+            1: .init(file: "a.png", size: CGSize(width: 400, height: 200))
+        ]
+        let actions: [[String: Any]] = [
+            ["type": "update", "id": DesignChatPlan.shortID(element.id), "attachment": 1]
+        ]
+        DesignChatPlan.apply(actions, to: &document, pageID: pageID, pictures: pictures)
+        let updated = document.pages[0].elements[0]
+        XCTAssertEqual(updated.image.file, "a.png")
+        XCTAssertEqual(updated.width, 50, accuracy: 0.01)
+    }
 }

@@ -1,12 +1,17 @@
 import SwiftUI
+import AppKit
+import UniformTypeIdentifiers
 
 struct DesignChatPanel: View {
     @ObservedObject var model: DesignEditorModel
     @ObservedObject var chat: DesignChatModel
     @ObservedObject var settings: DesignChatSettings
     var onClose: () -> Void
+    var pasteboard: NSPasteboard = .general
     @State private var showingSettings = false
     @State private var confirmation = ""
+    @FocusState private var composerFocused: Bool
+    @State private var pasteMonitor: Any?
 
     init(model: DesignEditorModel, chat: DesignChatModel, onClose: @escaping () -> Void) {
         self.model = model
@@ -51,6 +56,23 @@ struct DesignChatPanel: View {
                             }
                     }
                     composer
+                }
+                .onDrop(of: [.fileURL, .image], isTargeted: nil, perform: drop)
+                .onAppear {
+                    if let old = pasteMonitor {
+                        NSEvent.removeMonitor(old)
+                    }
+                    pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                        MainActor.assumeIsolated {
+                            pasteImage(event) ? nil : event
+                        }
+                    }
+                }
+                .onDisappear {
+                    if let old = pasteMonitor {
+                        NSEvent.removeMonitor(old)
+                        pasteMonitor = nil
+                    }
                 }
             }
         }
@@ -114,7 +136,9 @@ struct DesignChatPanel: View {
 
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Tell me what to change. I can see this page, and each reply is one Undo step.")
+            Text(settings.provider.seesPictures
+                 ? "Tell me what to change. I can see this page, and each reply is one Undo step."
+                 : "Tell me what to change. I read this page's layers, and each reply is one Undo step.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
             if settings.key(for: settings.provider) == nil {
@@ -179,11 +203,55 @@ struct DesignChatPanel: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if !chat.attachments.isEmpty {
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(chat.attachments) { a in
+                            VStack(spacing: 3) {
+                                Image(nsImage: DesignChatAttachments.thumbnail(a))
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 56, height: 56)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                                    .overlay(alignment: .topTrailing) {
+                                        Button {
+                                            chat.removeAttachment(a.id)
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                        }
+                                        .buttonStyle(.plain)
+                                        .help("Remove")
+                                    }
+                                    .help(a.name)
+                                Button("Put on page") {
+                                    chat.addToPage(a, editor: model)
+                                }
+                                .font(.caption2)
+                            }
+                        }
+                    }
+                }
+                if !settings.provider.seesPictures {
+                    Text("\(settings.provider.title) can place this, but can't see what's in it.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
             TextField("Ask AI to change this design…", text: $chat.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...5)
                 .onSubmit(send)
+                .focused($composerFocused)
             HStack {
+                Button {
+                    chooseImages()
+                } label: {
+                    Image(systemName: "plus.circle")
+                        .font(.title3)
+                }
+                .buttonStyle(.plain)
+                .help("Attach images (you can also drag them here or paste)")
+                .disabled(chat.attachments.count >= DesignChatAttachments.limit)
                 Button {
                     showingSettings = true
                 } label: {
@@ -205,7 +273,7 @@ struct DesignChatPanel: View {
                 }
                 .buttonStyle(.plain)
                 .help("Send (Return)")
-                .disabled(chat.busy || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(chat.busy || (chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && chat.attachments.isEmpty))
             }
         }
         .padding(8)
@@ -219,5 +287,57 @@ struct DesignChatPanel: View {
 
     private func send() {
         Task { await chat.send(using: model) }
+    }
+
+    private func chooseImages() {
+        let panel = NSOpenPanel()
+        panel.level = .floating
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK {
+            chat.attach(panel.urls)
+        }
+    }
+
+    private func drop(_ providers: [NSItemProvider]) -> Bool {
+        for provider in providers {
+            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    if let url, url.isFileURL {
+                        Task { @MainActor in
+                            chat.attach([url])
+                        }
+                    }
+                }
+            } else {
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                    if let data,
+                       let png = NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:]) {
+                        let url = FileManager.default.temporaryDirectory
+                            .appendingPathComponent("Dropped picture \(UUID().uuidString.prefix(4)).png")
+                        if (try? png.write(to: url)) != nil {
+                            Task { @MainActor in
+                                chat.attach([url])
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return !providers.isEmpty
+    }
+
+    private func pasteImage(_ event: NSEvent) -> Bool {
+        guard composerFocused,
+              event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command,
+              event.charactersIgnoringModifiers?.lowercased() == "v" else {
+            return false
+        }
+        let pb = pasteboard
+        let files = pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        let picture = pb.availableType(from: [.png, .tiff]) != nil && pb.string(forType: .string) == nil
+        return (files || picture) && chat.attach(from: pb)
     }
 }

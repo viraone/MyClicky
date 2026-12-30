@@ -494,15 +494,16 @@ struct AnthropicService {
     /// callers sit in front of someone waiting, and the model is strong enough
     /// below "high" that the extra depth mostly buys latency.
     func requestJSON(system: String, userText: String, jpegImage: Data? = nil,
+                     extraImages: [Data] = [],
                      maxTokens: Int = 4_000, timeout: TimeInterval = 60,
                      effort: String? = "medium",
                      onStatus: (@Sendable @MainActor (String) -> Void)? = nil) async throws -> [String: Any] {
         var userContent: [[String: Any]] = []
-        if let jpegImage {
+        for image in [jpegImage].compactMap({ $0 }) + extraImages {
             userContent.append(["type": "image", "source": [
                 "type": "base64",
                 "media_type": "image/jpeg",
-                "data": jpegImage.base64EncodedString(),
+                "data": image.base64EncodedString(),
             ]])
         }
         userContent.append(["type": "text", "text": userText])

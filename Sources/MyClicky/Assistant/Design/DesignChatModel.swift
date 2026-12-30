@@ -12,12 +12,19 @@ final class DesignChatModel: ObservableObject {
         var changes = 0
     }
 
-    typealias Ask = @MainActor (_ system: String, _ userText: String, _ jpeg: Data?) async throws -> [String: Any]
+    struct Pictures {
+        var page: Data?
+        var attached: [Data] = []
+    }
+
+    typealias Ask = @MainActor (_ system: String, _ userText: String, _ pictures: Pictures) async throws -> [String: Any]
 
     @Published private(set) var threads: [UUID: [Message]] = [:]
     @Published var draft = ""
     @Published private(set) var busy = false
+    @Published private(set) var attachments: [DesignChatAttachment] = []
 
+    private let attachmentFolder = FileManager.default.temporaryDirectory.appendingPathComponent("design-chat-\(UUID().uuidString)")
     private var applied: [UUID: DesignDocument] = [:]
     let settings: DesignChatSettings
     private let ask: Ask?
@@ -35,13 +42,52 @@ final class DesignChatModel: ObservableObject {
         threads[documentID] = nil
     }
 
+    func attach(_ urls: [URL]) {
+        for url in urls {
+            guard attachments.count < DesignChatAttachments.limit else { break }
+            if let attachment = DesignChatAttachments.make(from: url, folder: attachmentFolder) {
+                attachments.append(attachment)
+            }
+        }
+    }
+
+    @discardableResult
+    func attach(from pasteboard: NSPasteboard) -> Bool {
+        let newAttachments = DesignChatAttachments.fromPasteboard(pasteboard, folder: attachmentFolder)
+        var appended = false
+        for attachment in newAttachments {
+            guard attachments.count < DesignChatAttachments.limit else { break }
+            attachments.append(attachment)
+            appended = true
+        }
+        return appended
+    }
+
+    func removeAttachment(_ id: UUID) {
+        attachments.removeAll { $0.id == id }
+    }
+
+    func addToPage(_ attachment: DesignChatAttachment, editor: DesignEditorModel) {
+        if editor.addImage(attachment.url) {
+            removeAttachment(attachment.id)
+        }
+    }
+
     func send(using editor: DesignEditorModel) async {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        var text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty && !attachments.isEmpty {
+            text = "Put this picture on the page."
+        }
         guard !text.isEmpty, !busy else { return }
         let docID = editor.document.id
         let pageID = editor.page.id
         let history = Array((threads[docID] ?? []).filter { $0.role != .problem }.suffix(8))
-        append(Message(role: .user, text: text), to: docID)
+        let sent = attachments
+        var userMessageText = text
+        if !sent.isEmpty {
+            userMessageText += "\n📎 " + sent.map(\.name).joined(separator: ", ")
+        }
+        append(Message(role: .user, text: userMessageText), to: docID)
         draft = ""
         busy = true
         defer { busy = false }
@@ -55,6 +101,12 @@ final class DesignChatModel: ObservableObject {
             }
             userText += "The page now:\n"
             userText += DesignChatPlan.describe(editor.document, pageIndex: editor.pageIndex, selection: editor.selection)
+            if !sent.isEmpty {
+                userText += "\n\nAttached pictures (put them on the page with add_image, or swap a photo with update):\n"
+                for (index, attachment) in sent.enumerated() {
+                    userText += "\(index + 1): \(attachment.name) (\(attachment.width) x \(attachment.height))\n"
+                }
+            }
             userText += "\n\nRequest: " + text
             let jpeg: Data? = {
                 guard let image = DesignRenderer.render(
@@ -66,11 +118,12 @@ final class DesignChatModel: ObservableObject {
                 return NSBitmapImageRep(cgImage: image)
                     .representation(using: .jpeg, properties: [.compressionFactor: 0.8])
             }()
+            let pictures = Pictures(page: jpeg, attached: sent.compactMap { DesignChatAttachments.jpeg($0) })
             let response: [String: Any]
             if let ask {
-                response = try await ask(DesignChatPlan.systemPrompt, userText, jpeg)
+                response = try await ask(DesignChatPlan.systemPrompt, userText, pictures)
             } else {
-                response = try await request(DesignChatPlan.systemPrompt, userText, jpeg)
+                response = try await request(DesignChatPlan.systemPrompt, userText, pictures)
             }
             let reply = ((response["reply"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let actions = (response["actions"] as? [[String: Any]]) ?? []
@@ -78,8 +131,16 @@ final class DesignChatModel: ObservableObject {
                 append(Message(role: .problem, text: "You switched designs, so I didn't change anything."), to: docID)
                 return
             }
+            var files: [Int: DesignChatPlan.Picture] = [:]
+            for action in actions {
+                guard let n = (action["attachment"] as? NSNumber)?.intValue,
+                      n >= 1, n <= sent.count else { continue }
+                let attachment = sent[n - 1]
+                guard let file = DesignStore.importAsset(attachment.url, project: docID, root: editor.root) else { continue }
+                files[n] = DesignChatPlan.Picture(file: file, size: CGSize(width: attachment.width, height: attachment.height))
+            }
             var count = 0
-            editor.change { count = DesignChatPlan.apply(actions, to: &$0, pageID: pageID) }
+            editor.change { count = DesignChatPlan.apply(actions, to: &$0, pageID: pageID, pictures: files) }
             var text = reply.isEmpty ? "Done." : reply
             if !actions.isEmpty && count == 0 {
                 text += " (Nothing could be changed; locked layers stay as they are.)"
@@ -87,6 +148,9 @@ final class DesignChatModel: ObservableObject {
             let message = Message(role: .assistant, text: text, changes: count)
             if count > 0 { applied[message.id] = editor.document }
             append(message, to: docID)
+            for attachment in sent {
+                removeAttachment(attachment.id)
+            }
         } catch {
             if let e = error as? AnthropicService.ServiceError, case .notJSON(let plain) = e {
                 append(Message(role: .assistant, text: plain), to: docID)
@@ -111,12 +175,13 @@ final class DesignChatModel: ObservableObject {
         threads[documentID, default: []].append(message)
     }
 
-    private func request(_ system: String, _ userText: String, _ jpeg: Data?) async throws -> [String: Any] {
+    private func request(_ system: String, _ userText: String, _ pictures: Pictures) async throws -> [String: Any] {
         let provider = settings.provider
         guard let key = settings.key(for: provider), !key.isEmpty else {
             throw DesignChatClient.Failure(message: "Add your \(provider.title) key first: press the button under the message box.")
         }
-        let picture = settings.sendsPicture(for: provider) ? jpeg : nil
+        let page = settings.sendsPicture(for: provider) ? pictures.page : nil
+        let attached = provider.seesPictures ? pictures.attached : []
         if provider == .anthropic {
             var service = AnthropicService(apiKey: key)
             service.model = settings.model(for: provider)
@@ -126,7 +191,7 @@ final class DesignChatModel: ObservableObject {
                 service.workspaceID = nil
             }
             return try await service.requestJSON(
-                system: system, userText: userText, jpegImage: picture, maxTokens: 8000, timeout: 180
+                system: system, userText: userText, jpegImage: page, extraImages: attached, maxTokens: 8000, timeout: 180
             )
         }
         let req = try DesignChatClient.chatRequest(
@@ -136,7 +201,8 @@ final class DesignChatModel: ObservableObject {
             model: settings.model(for: provider),
             system: system,
             userText: userText,
-            jpeg: picture,
+            jpeg: page,
+            extraJpegs: attached,
             maxTokens: 8000
         )
         let data = try await DesignChatClient.send(req, provider: provider, key: key)

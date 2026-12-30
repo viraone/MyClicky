@@ -1,6 +1,11 @@
 import Foundation
 
 enum DesignChatPlan {
+    struct Picture {
+        let file: String
+        let size: CGSize
+    }
+
     /// System prompt describing the design assistant protocol.
     static let systemPrompt: String = """
     You are the design assistant inside Peeky's Design editor. You get the current page as JSON and a picture of it, then the user's request. Change the page by returning actions.
@@ -14,6 +19,8 @@ enum DesignChatPlan {
     {"type":"update","id":"...", plus any of: x, y, width, height, rotation, opacity (0-1), text, fontSize, font, bold, italic, textColor, align ("left","center","right"), fill, stroke, strokeWidth, cornerRadius, shadow}
     {"type":"add_text","text":"...", plus any of the fields above}
     {"type":"add_shape","shape":"rectangle"|"ellipse"|"triangle"|"star"|"hexagon"|"line"|"arrow", plus any of the fields above}
+    {"type":"add_image","attachment":1, plus any of: x, y, width, height} puts an attached picture on the page
+    {"type":"update","id":"...","attachment":1} swaps the photo in an image layer for an attached picture
     {"type":"delete","id":"..."}
     {"type":"front","id":"..."} or {"type":"back","id":"..."}
     {"type":"background","color":"#RRGGBB"} and optionally "color2":"#RRGGBB" and "angle" for a gradient
@@ -74,15 +81,16 @@ enum DesignChatPlan {
     }
 
     /// Applies actions to a page and returns how many changed the document.
-    static func apply(_ actions: [[String: Any]], to document: inout DesignDocument, pageID: UUID) -> Int {
+    static func apply(_ actions: [[String: Any]], to document: inout DesignDocument, pageID: UUID, pictures: [Int: Picture] = [:]) -> Int {
         guard let pi = document.pages.firstIndex(where: { $0.id == pageID }) else { return 0 }
         var changed = 0
         for action in actions {
             let before = document
             switch (action["type"] as? String)?.lowercased() {
-            case "update": update(action, document: &document, pi: pi)
+            case "update": update(action, document: &document, pi: pi, pictures: pictures)
             case "add_text": addText(action, document: &document, pi: pi)
             case "add_shape": addShape(action, document: &document, pi: pi)
+            case "add_image": addImage(action, document: &document, pi: pi, pictures: pictures)
             case "delete": delete(action, document: &document, pi: pi)
             case "front": reorder(action, document: &document, pi: pi, front: true)
             case "back": reorder(action, document: &document, pi: pi, front: false)
@@ -124,9 +132,14 @@ enum DesignChatPlan {
         return nil
     }
 
-    private static func update(_ action: [String: Any], document: inout DesignDocument, pi: Int) {
+    private static func update(_ action: [String: Any], document: inout DesignDocument, pi: Int, pictures: [Int: Picture]) {
         guard let i = find(document, pi: pi, action), !document.pages[pi].elements[i].locked else { return }
         var element = document.pages[pi].elements[i]
+        if element.kind == .image,
+           let key = (action["attachment"] as? NSNumber)?.intValue,
+           let picture = pictures[key] {
+            element.image.file = picture.file
+        }
         let oldSize = element.text.size
         applyFields(action, to: &element)
         fitText(action, &element, oldSize: oldSize, page: document.size)
@@ -188,6 +201,34 @@ enum DesignChatPlan {
               let kind = DesignElementKind(rawValue: raw.lowercased()),
               [.rectangle, .ellipse, .triangle, .star, .hexagon, .line, .arrow].contains(kind) else { return }
         var element = DesignElement.newShape(kind, page: document.size)
+        applyFields(action, to: &element)
+        document.pages[pi].elements.append(element)
+    }
+
+    private static func addImage(_ action: [String: Any], document: inout DesignDocument, pi: Int, pictures: [Int: Picture]) {
+        guard let key = (action["attachment"] as? NSNumber)?.intValue,
+              let p = pictures[key] else { return }
+        var element = DesignElement.newImage(file: p.file, natural: p.size, page: document.size)
+        let w = num(action, "width")
+        let h = num(action, "height")
+        if let w = w, let h = h {
+            element.width = max(1, w)
+            element.height = max(1, h)
+        } else if let w = w {
+            element.width = max(1, w)
+            element.height = max(1, w * p.size.height / p.size.width)
+        } else if let h = h {
+            element.height = max(1, h)
+            element.width = max(1, h * p.size.width / p.size.height)
+        }
+        if w != nil || h != nil {
+            if num(action, "x") == nil {
+                element.x = (document.width - element.width) / 2
+            }
+            if num(action, "y") == nil {
+                element.y = (document.height - element.height) / 2
+            }
+        }
         applyFields(action, to: &element)
         document.pages[pi].elements.append(element)
     }
