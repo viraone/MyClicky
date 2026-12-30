@@ -12,6 +12,8 @@
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
+    <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+    <key>NSLocalNetworkUsageDescription</key><string>Peeky talks to your own Mac Studio when you pick it as the AI for Design.</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSScreenCaptureUsageDescription</key><string>Peeky captures the screen region you select with Control–Option–X, and the screen you ask about with Option–Command–C.</string>
     <key>NSMicrophoneUsageDescription</key><string>Peeky listens to your question while you hold Option–Command–C.</string>

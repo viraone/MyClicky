@@ -1,0 +1,248 @@
+import Foundation
+
+enum DesignChatPlan {
+    /// System prompt describing the design assistant protocol.
+    static let systemPrompt: String = """
+    You are the design assistant inside Peeky's Design editor. You get the current page as JSON and a picture of it, then the user's request. Change the page by returning actions.
+
+    Reply with ONLY one JSON object: {"reply": "one or two short plain sentences", "actions": [ ... ]}
+    Use "actions": [] when the user only asks a question or wants advice.
+
+    Coordinates are page pixels from the top left. x and y are the top-left corner of a box. Elements are listed back to front. "selected": true marks what the user has selected; "this" means that. Locked elements cannot be changed.
+
+    Actions:
+    {"type":"update","id":"...", plus any of: x, y, width, height, rotation, opacity (0-1), text, fontSize, font, bold, italic, textColor, align ("left","center","right"), fill, stroke, strokeWidth, cornerRadius, shadow}
+    {"type":"add_text","text":"...", plus any of the fields above}
+    {"type":"add_shape","shape":"rectangle"|"ellipse"|"triangle"|"star"|"hexagon"|"line"|"arrow", plus any of the fields above}
+    {"type":"delete","id":"..."}
+    {"type":"front","id":"..."} or {"type":"back","id":"..."}
+    {"type":"background","color":"#RRGGBB"} and optionally "color2":"#RRGGBB" and "angle" for a gradient
+
+    Colours are "#RRGGBB"; fill may also be "none". A text box must be big enough for its words: about fontSize x 1.25 tall for each line. Keep everything inside the page. Change only what was asked.
+    """
+
+    /// First 8 characters of a UUID, lowercased.
+    static func shortID(_ id: UUID) -> String {
+        String(id.uuidString.lowercased().prefix(8))
+    }
+
+    /// JSON description of one page for the assistant.
+    static func describe(_ document: DesignDocument, pageIndex: Int, selection: Set<UUID>) -> String {
+        let count = max(1, document.pages.count)
+        let index = min(max(0, pageIndex), count - 1)
+        let page = document.pages[index]
+        var elements: [[String: Any]] = []
+        for element in page.elements {
+            var item: [String: Any] = [
+                "id": shortID(element.id),
+                "kind": element.kind.rawValue,
+                "x": Int(element.x.rounded()),
+                "y": Int(element.y.rounded()),
+                "width": Int(element.width.rounded()),
+                "height": Int(element.height.rounded())
+            ]
+            if element.rotation != 0 { item["rotation"] = Int(element.rotation.rounded()) }
+            if element.opacity < 1 { item["opacity"] = element.opacity }
+            if element.locked { item["locked"] = true }
+            if selection.contains(element.id) { item["selected"] = true }
+            if element.kind == .text {
+                item["text"] = element.text.string
+                item["fontSize"] = Int(element.text.size.rounded())
+                item["font"] = element.text.fontName
+                item["bold"] = element.text.bold
+                item["textColor"] = element.text.color.hex
+                item["align"] = element.text.alignment.rawValue
+            } else {
+                item["fill"] = fillText(element.fill)
+                if element.strokeWidth > 0 {
+                    item["stroke"] = element.stroke.hex
+                    item["strokeWidth"] = Int(element.strokeWidth.rounded())
+                }
+            }
+            elements.append(item)
+        }
+        let payload: [String: Any] = [
+            "width": Int(document.width.rounded()),
+            "height": Int(document.height.rounded()),
+            "page": index + 1,
+            "background": fillText(page.background),
+            "elements": elements
+        ]
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+              let text = String(data: data, encoding: .utf8) else { return "{}" }
+        return text
+    }
+
+    /// Applies actions to a page and returns how many changed the document.
+    static func apply(_ actions: [[String: Any]], to document: inout DesignDocument, pageID: UUID) -> Int {
+        guard let pi = document.pages.firstIndex(where: { $0.id == pageID }) else { return 0 }
+        var changed = 0
+        for action in actions {
+            let before = document
+            switch (action["type"] as? String)?.lowercased() {
+            case "update": update(action, document: &document, pi: pi)
+            case "add_text": addText(action, document: &document, pi: pi)
+            case "add_shape": addShape(action, document: &document, pi: pi)
+            case "delete": delete(action, document: &document, pi: pi)
+            case "front": reorder(action, document: &document, pi: pi, front: true)
+            case "back": reorder(action, document: &document, pi: pi, front: false)
+            case "background": background(action, document: &document, pi: pi)
+            default: break
+            }
+            if document != before { changed += 1 }
+        }
+        return changed
+    }
+
+    private static func fillText(_ fill: DesignFill) -> String {
+        switch fill {
+        case .none: return "none"
+        case .solid(let color): return color.hex
+        case .gradient(let a, let b, _): return "\(a.hex) to \(b.hex)"
+        }
+    }
+
+    private static func num(_ action: [String: Any], _ key: String) -> Double? {
+        (action[key] as? NSNumber)?.doubleValue
+    }
+
+    private static func color(_ action: [String: Any], _ key: String) -> DesignColor? {
+        guard let raw = action[key] as? String else { return nil }
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, s.allSatisfy({ $0.isHexDigit }) else { return nil }
+        return DesignColor(hex: raw)
+    }
+
+    private static func find(_ document: DesignDocument, pi: Int, _ action: [String: Any]) -> Int? {
+        guard let raw = action["id"] as? String else { return nil }
+        let id = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !id.isEmpty else { return nil }
+        let elements = document.pages[pi].elements
+        if let exact = elements.firstIndex(where: { $0.id.uuidString.lowercased() == id }) { return exact }
+        if id.count >= 8, let match = elements.firstIndex(where: { shortID($0.id) == id }) { return match }
+        return nil
+    }
+
+    private static func update(_ action: [String: Any], document: inout DesignDocument, pi: Int) {
+        guard let i = find(document, pi: pi, action), !document.pages[pi].elements[i].locked else { return }
+        var element = document.pages[pi].elements[i]
+        let oldSize = element.text.size
+        applyFields(action, to: &element)
+        fitText(action, &element, oldSize: oldSize, page: document.size)
+        document.pages[pi].elements[i] = element
+    }
+
+    private static func addText(_ action: [String: Any], document: inout DesignDocument, pi: Int) {
+        guard let string = action["text"] as? String, !string.isEmpty else { return }
+        var element = DesignElement.newText(string, fontSize: num(action, "fontSize") ?? 64, page: document.size)
+        applyFields(action, to: &element)
+        fitText(action, &element, oldSize: element.text.size, page: document.size)
+        document.pages[pi].elements.append(element)
+    }
+
+    /// Grows a text box so bigger type is not squeezed, keeping its centre.
+    private static func fitText(_ action: [String: Any], _ element: inout DesignElement, oldSize: Double, page: CGSize) {
+        guard element.kind == .text, num(action, "fontSize") != nil else { return }
+        let factor = max(1, element.text.size / max(1, oldSize))
+        var wraps = 1.0
+        if num(action, "width") == nil, factor > 1 {
+            let wanted = element.width * factor
+            let newWidth = max(element.width, min(wanted, page.width))
+            wraps = max(1, (wanted / newWidth).rounded(.up))
+            let oldX = element.x
+            let oldRight = oldX + element.width
+            switch element.text.alignment {
+            case .left:
+                break
+            case .right:
+                element.x -= newWidth - element.width
+            case .center:
+                element.x -= (newWidth - element.width) / 2
+            }
+            if oldX >= 0, element.x < 0 {
+                element.x = 0
+            }
+            if oldRight <= page.width, element.x + newWidth > page.width {
+                element.x = page.width - newWidth
+            }
+            element.width = newWidth
+        }
+        if num(action, "height") == nil {
+            let lines = max(1, element.text.string.components(separatedBy: "\n").count)
+            let needed = element.text.size * 1.25 * Double(lines)
+            let newHeight = max(element.height * factor * wraps, needed)
+            if newHeight > element.height {
+                var newY = element.y - (newHeight - element.height) / 2
+                if element.y >= 0, newY < 0 {
+                    newY = 0
+                }
+                element.y = newY
+                element.height = newHeight
+            }
+        }
+    }
+
+    private static func addShape(_ action: [String: Any], document: inout DesignDocument, pi: Int) {
+        guard let raw = action["shape"] as? String,
+              let kind = DesignElementKind(rawValue: raw.lowercased()),
+              [.rectangle, .ellipse, .triangle, .star, .hexagon, .line, .arrow].contains(kind) else { return }
+        var element = DesignElement.newShape(kind, page: document.size)
+        applyFields(action, to: &element)
+        document.pages[pi].elements.append(element)
+    }
+
+    private static func delete(_ action: [String: Any], document: inout DesignDocument, pi: Int) {
+        guard let i = find(document, pi: pi, action), !document.pages[pi].elements[i].locked else { return }
+        document.pages[pi].elements.remove(at: i)
+    }
+
+    private static func reorder(_ action: [String: Any], document: inout DesignDocument, pi: Int, front: Bool) {
+        guard let i = find(document, pi: pi, action), !document.pages[pi].elements[i].locked else { return }
+        let element = document.pages[pi].elements.remove(at: i)
+        if front {
+            document.pages[pi].elements.append(element)
+        } else {
+            document.pages[pi].elements.insert(element, at: 0)
+        }
+    }
+
+    private static func background(_ action: [String: Any], document: inout DesignDocument, pi: Int) {
+        guard let first = color(action, "color") else { return }
+        if let second = color(action, "color2") {
+            document.pages[pi].background = .gradient(first, second, angle: num(action, "angle") ?? 90)
+        } else {
+            document.pages[pi].background = .solid(first)
+        }
+    }
+
+    private static func applyFields(_ action: [String: Any], to element: inout DesignElement) {
+        if let value = num(action, "x") { element.x = value }
+        if let value = num(action, "y") { element.y = value }
+        if let value = num(action, "width") { element.width = max(1, value) }
+        if let value = num(action, "height") { element.height = max(1, value) }
+        if let value = num(action, "rotation") { element.rotation = value }
+        if let value = num(action, "opacity") { element.opacity = min(1, max(0, value)) }
+        if let value = num(action, "strokeWidth") { element.strokeWidth = max(0, value) }
+        if let value = num(action, "cornerRadius") { element.cornerRadius = max(0, value) }
+        if let value = action["shadow"] as? Bool { element.shadow = value }
+        if let value = color(action, "stroke") { element.stroke = value }
+        if let value = action["fill"] as? String {
+            if value.lowercased() == "none" {
+                element.fill = .none
+            } else if let value = color(action, "fill") {
+                element.fill = .solid(value)
+            }
+        }
+        guard element.kind == .text else { return }
+        if let value = action["text"] as? String { element.text.string = value }
+        if let value = num(action, "fontSize") { element.text.size = min(2000, max(1, value)) }
+        if let value = action["font"] as? String { element.text.fontName = value }
+        if let value = action["bold"] as? Bool { element.text.bold = value }
+        if let value = action["italic"] as? Bool { element.text.italic = value }
+        if let value = color(action, "textColor") { element.text.color = value }
+        if let value = action["align"] as? String, let value = DesignTextAlignment(rawValue: value.lowercased()) {
+            element.text.alignment = value
+        }
+    }
+}

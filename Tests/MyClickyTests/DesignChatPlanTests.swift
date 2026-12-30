@@ -1,0 +1,210 @@
+import XCTest
+@testable import MyClicky
+
+final class DesignChatPlanTests: XCTestCase {
+    func testDescribeContainsShortIDTextAndSelection() {
+        var document = DesignDocument()
+        var element = DesignElement(kind: .text)
+        element.text.string = "Hello"
+        document.pages[0].elements = [element]
+        let pageID = document.pages[0].id
+        let json = DesignChatPlan.describe(document, pageIndex: 0, selection: [element.id])
+        XCTAssertTrue(json.contains(DesignChatPlan.shortID(element.id)))
+        XCTAssertTrue(json.contains("Hello"))
+        XCTAssertTrue(json.contains("\"selected\":true"))
+        _ = pageID
+    }
+
+    func testUpdatePositionAndTextColor() {
+        var document = DesignDocument()
+        var element = DesignElement(kind: .text)
+        document.pages[0].elements = [element]
+        let pageID = document.pages[0].id
+        let actions: [[String: Any]] = [
+            ["type": "update", "id": DesignChatPlan.shortID(element.id),
+             "x": 40, "y": 60, "textColor": "#FF0000"]
+        ]
+        let changed = DesignChatPlan.apply(actions, to: &document, pageID: pageID)
+        XCTAssertEqual(changed, 1)
+        let updated = document.pages[0].elements[0]
+        XCTAssertEqual(updated.x, 40, accuracy: 0.01)
+        XCTAssertEqual(updated.y, 60, accuracy: 0.01)
+        XCTAssertEqual(updated.text.color.hex, "#FF0000")
+    }
+
+    func testFontSizeGrowsHeightAndShiftsY() {
+        var document = DesignDocument()
+        var element = DesignElement(kind: .text)
+        element.y = 100
+        element.height = 50
+        element.text.string = "Hi"
+        document.pages[0].elements = [element]
+        let pageID = document.pages[0].id
+        let actions: [[String: Any]] = [
+            ["type": "update", "id": DesignChatPlan.shortID(element.id), "fontSize": 100]
+        ]
+        DesignChatPlan.apply(actions, to: &document, pageID: pageID)
+        let updated = document.pages[0].elements[0]
+        XCTAssertEqual(updated.height, 125, accuracy: 0.01)
+        XCTAssertEqual(updated.y, 62.5, accuracy: 0.01)
+    }
+
+    func testAddTextMultilineHeight() {
+        var document = DesignDocument()
+        document.pages[0].elements = []
+        let pageID = document.pages[0].id
+        let actions: [[String: Any]] = [
+            ["type": "add_text", "text": "A\nB", "fontSize": 100]
+        ]
+        DesignChatPlan.apply(actions, to: &document, pageID: pageID)
+        XCTAssertEqual(document.pages[0].elements.count, 1)
+        XCTAssertEqual(document.pages[0].elements[0].height, 250, accuracy: 0.01)
+    }
+
+    func testLockedElementNotUpdatedOrDeleted() {
+        var document = DesignDocument()
+        var element = DesignElement(kind: .text)
+        element.locked = true
+        document.pages[0].elements = [element]
+        let pageID = document.pages[0].id
+        let sid = DesignChatPlan.shortID(element.id)
+        let updateActions: [[String: Any]] = [["type": "update", "id": sid, "x": 999]]
+        XCTAssertEqual(DesignChatPlan.apply(updateActions, to: &document, pageID: pageID), 0)
+        let deleteActions: [[String: Any]] = [["type": "delete", "id": sid]]
+        XCTAssertEqual(DesignChatPlan.apply(deleteActions, to: &document, pageID: pageID), 0)
+    }
+
+    func testUpdateFillWithNamedColorOnRectangleReturnsZero() {
+        var document = DesignDocument()
+        var element = DesignElement(kind: .rectangle)
+        element.fill = .solid(DesignColor(hex: "#00FF00"))
+        document.pages[0].elements = [element]
+        let pageID = document.pages[0].id
+        let actions: [[String: Any]] = [
+            ["type": "update", "id": DesignChatPlan.shortID(element.id), "fill": "red"]
+        ]
+        let changed = DesignChatPlan.apply(actions, to: &document, pageID: pageID)
+        XCTAssertEqual(changed, 0)
+    }
+
+    func testAddTextThenAddEllipseAppendsTwoElements() {
+        var document = DesignDocument()
+        document.pages[0].elements = []
+        let pageID = document.pages[0].id
+        let actions: [[String: Any]] = [
+            ["type": "add_text", "text": "X"],
+            ["type": "add_shape", "shape": "ellipse"]
+        ]
+        let changed = DesignChatPlan.apply(actions, to: &document, pageID: pageID)
+        XCTAssertEqual(changed, 2)
+        XCTAssertEqual(document.pages[0].elements.count, 2)
+        XCTAssertEqual(document.pages[0].elements[0].kind, .text)
+        XCTAssertEqual(document.pages[0].elements[1].kind, .ellipse)
+    }
+
+    func testAddShapeImageAddsNothing() {
+        var document = DesignDocument()
+        document.pages[0].elements = []
+        let pageID = document.pages[0].id
+        let actions: [[String: Any]] = [["type": "add_shape", "shape": "image"]]
+        let changed = DesignChatPlan.apply(actions, to: &document, pageID: pageID)
+        XCTAssertEqual(changed, 0)
+        XCTAssertEqual(document.pages[0].elements.count, 0)
+    }
+
+    func testDeleteExistingAndNonexistentReturnsOne() {
+        var document = DesignDocument()
+        var element = DesignElement(kind: .rectangle)
+        document.pages[0].elements = [element]
+        let pageID = document.pages[0].id
+        let actions: [[String: Any]] = [
+            ["type": "delete", "id": DesignChatPlan.shortID(element.id)],
+            ["type": "delete", "id": "nothere"]
+        ]
+        let changed = DesignChatPlan.apply(actions, to: &document, pageID: pageID)
+        XCTAssertEqual(changed, 1)
+        XCTAssertEqual(document.pages[0].elements.count, 0)
+    }
+
+    func testBackMovesLastElementToFirst() {
+        var document = DesignDocument()
+        let a = DesignElement(kind: .rectangle)
+        let b = DesignElement(kind: .ellipse)
+        document.pages[0].elements = [a, b]
+        let pageID = document.pages[0].id
+        let actions: [[String: Any]] = [
+            ["type": "back", "id": DesignChatPlan.shortID(b.id)]
+        ]
+        DesignChatPlan.apply(actions, to: &document, pageID: pageID)
+        XCTAssertEqual(document.pages[0].elements[0].id, b.id)
+    }
+
+    func testBackgroundGradient() {
+        var document = DesignDocument()
+        let pageID = document.pages[0].id
+        let actions: [[String: Any]] = [
+            ["type": "background", "color": "#000000", "color2": "#FFFFFF"]
+        ]
+        DesignChatPlan.apply(actions, to: &document, pageID: pageID)
+        let bg = document.pages[0].background
+        guard case let .gradient(c1, c2, angle) = bg else {
+            return XCTFail("Expected gradient background")
+        }
+        XCTAssertEqual(c1.hex, "#000000")
+        XCTAssertEqual(c2.hex, "#FFFFFF")
+        XCTAssertEqual(angle, 90, accuracy: 0.01)
+    }
+
+    func testUnknownPageIDReturnsZero() {
+        var document = DesignDocument()
+        let actions: [[String: Any]] = [["type": "background", "color": "#000000"]]
+        let changed = DesignChatPlan.apply(actions, to: &document, pageID: UUID())
+        XCTAssertEqual(changed, 0)
+    }
+
+    func testFontSizeGrowsCenteredTextWidthAndHeight() {
+        var document = DesignDocument()
+        var element = DesignElement(kind: .text)
+        element.x = 340
+        element.width = 400
+        element.y = 500
+        element.height = 80
+        element.text.size = 64
+        element.text.string = "Hi"
+        element.text.alignment = .center
+        document.pages[0].elements = [element]
+        let pageID = document.pages[0].id
+        let actions: [[String: Any]] = [
+            ["type": "update", "id": DesignChatPlan.shortID(element.id), "fontSize": 128]
+        ]
+        DesignChatPlan.apply(actions, to: &document, pageID: pageID)
+        let updated = document.pages[0].elements[0]
+        XCTAssertEqual(updated.width, 800, accuracy: 0.01)
+        XCTAssertEqual(updated.x, 140, accuracy: 0.01)
+        XCTAssertEqual(updated.height, 160, accuracy: 0.01)
+        XCTAssertEqual(updated.y, 460, accuracy: 0.01)
+    }
+
+    func testFontSizeGrowsLeftAlignedTextClampsToPage() {
+        var document = DesignDocument()
+        var element = DesignElement(kind: .text)
+        element.x = 0
+        element.y = 10
+        element.width = 900
+        element.height = 80
+        element.text.size = 64
+        element.text.string = "Hi"
+        element.text.alignment = .left
+        document.pages[0].elements = [element]
+        let pageID = document.pages[0].id
+        let actions: [[String: Any]] = [
+            ["type": "update", "id": DesignChatPlan.shortID(element.id), "fontSize": 128]
+        ]
+        DesignChatPlan.apply(actions, to: &document, pageID: pageID)
+        let updated = document.pages[0].elements[0]
+        XCTAssertEqual(updated.width, 1080, accuracy: 0.01)
+        XCTAssertEqual(updated.x, 0, accuracy: 0.01)
+        XCTAssertEqual(updated.height, 320, accuracy: 0.01)
+        XCTAssertEqual(updated.y, 0, accuracy: 0.01)
+    }
+}
