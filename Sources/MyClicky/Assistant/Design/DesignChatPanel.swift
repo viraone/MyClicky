@@ -6,6 +6,7 @@ struct DesignChatPanel: View {
     @ObservedObject var settings: DesignChatSettings
     var onClose: () -> Void
     @State private var showingSettings = false
+    @State private var confirmation = ""
 
     init(model: DesignEditorModel, chat: DesignChatModel, onClose: @escaping () -> Void) {
         self.model = model
@@ -28,7 +29,7 @@ struct DesignChatPanel: View {
     var body: some View {
         Group {
             if showingSettings {
-                DesignChatSettingsView(settings: settings) {
+                DesignChatSettingsView(settings: settings, onSaved: { confirmation = $0 }) {
                     showingSettings = false
                 }
             } else {
@@ -37,6 +38,18 @@ struct DesignChatPanel: View {
                     Divider()
                     messageList
                     Divider()
+                    if !confirmation.isEmpty {
+                        Label(confirmation, systemImage: "checkmark.circle.fill")
+                            .font(.callout)
+                            .foregroundStyle(.green)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 10)
+                            .padding(.top, 8)
+                            .task(id: confirmation) {
+                                try? await Task.sleep(for: .seconds(6))
+                                if !Task.isCancelled { confirmation = "" }
+                            }
+                    }
                     composer
                 }
             }

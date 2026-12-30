@@ -2,6 +2,7 @@ import SwiftUI
 
 struct DesignChatSettingsView: View {
     @ObservedObject var settings: DesignChatSettings
+    var onSaved: (String) -> Void = { _ in }
     var onClose: () -> Void
 
     @State private var provider: DesignChatProvider = .anthropic
@@ -11,6 +12,7 @@ struct DesignChatSettingsView: View {
     @State private var sendPicture = true
     @State private var models: [String] = []
     @State private var status = ""
+    @State private var saveProblem = ""
     @State private var working = false
 
     private func load(_ p: DesignChatProvider) {
@@ -18,6 +20,7 @@ struct DesignChatSettingsView: View {
         newKey = ""
         models = []
         status = ""
+        saveProblem = ""
         model = settings.model(for: p)
         address = settings.baseURL(for: p)
         sendPicture = settings.sendsPicture(for: p)
@@ -108,6 +111,11 @@ struct DesignChatSettingsView: View {
                         Text("The key is sent only to \(provider.title). Each message sends your request and the page's layers (and its picture, if ticked). \(provider.title) bills you for what the AI uses, so use a key with a spending limit.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
+                    if !saveProblem.isEmpty {
+                        Label(saveProblem, systemImage: "exclamationmark.triangle")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                    }
                     HStack {
                         if settings.hasSavedKey(for: provider) {
                             Button("Remove key") {
@@ -117,9 +125,17 @@ struct DesignChatSettingsView: View {
                         }
                         Spacer()
                         Button("Save") {
-                            settings.save(provider: provider, newKey: newKey, model: model,
+                            saveProblem = ""
+                            let stored = settings.save(provider: provider, newKey: newKey, model: model,
                                           address: address, sendPicture: sendPicture)
-                            onClose()
+                            let result = settings.confirmation(keyStored: stored)
+                            if stored { newKey = "" }
+                            if result.ok {
+                                onSaved(result.text)
+                                onClose()
+                            } else {
+                                saveProblem = result.text
+                            }
                         }
                         .buttonStyle(.borderedProminent)
                     }

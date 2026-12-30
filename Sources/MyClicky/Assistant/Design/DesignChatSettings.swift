@@ -77,13 +77,16 @@ final class DesignChatSettings: ObservableObject {
         keys.read("design-ai-\(p.id)") != nil
     }
 
+    @discardableResult
     func save(provider: DesignChatProvider, newKey: String, model: String,
-              address: String, sendPicture: Bool) {
+              address: String, sendPicture: Bool) -> Bool {
         self.provider = provider
         defaults.set(provider.rawValue, forKey: "designChatProvider")
         let trimmedKey = newKey.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedKey.isEmpty {
-            keys.save("design-ai-\(provider.id)", trimmedKey)
+            if !keys.save("design-ai-\(provider.id)", trimmedKey) {
+                return false
+            }
         }
         let trimmedModel = model.trimmingCharacters(in: .whitespacesAndNewlines)
         let modelKey = "designChatModel.\(provider.id)"
@@ -94,6 +97,18 @@ final class DesignChatSettings: ObservableObject {
         else { defaults.set(trimmedAddress, forKey: "designChatStudioAddress") }
         defaults.set(sendPicture, forKey: "designChatPicture.\(provider.id)")
         objectWillChange.send()
+        return true
+    }
+
+    /// What to tell the person after Save.
+    func confirmation(keyStored: Bool) -> (text: String, ok: Bool) {
+        if !keyStored {
+            return ("The key could not be saved to the keychain. Try again.", false)
+        }
+        if key(for: provider) == nil {
+            return ("Saved, but \(provider.title) has no key yet. Paste it above and press Save.", false)
+        }
+        return ("Saved. The chat now uses \(provider.title) (\(model(for: provider))).", true)
     }
 
     func removeKey(for p: DesignChatProvider) {

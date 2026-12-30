@@ -88,6 +88,58 @@ final class DesignChatProviderTests: XCTestCase {
         XCTAssertEqual(settings.key(for: .openai), "abc")
     }
 
+    func testSaveReturnsTrueAndConfirmation() {
+        var stored: [String: String] = [:]
+        let keys = DesignKeyStore(
+            read: { stored[$0] },
+            save: { stored[$0] = $1; return true },
+            delete: { stored[$0] = nil },
+            studioKeyFile: { nil }
+        )
+        let settings = DesignChatSettings(
+            defaults: freshDefaults(),
+            keys: keys
+        )
+        XCTAssertTrue(settings.save(provider: .openai, newKey: "abc", model: "", address: "", sendPicture: true))
+        let result = settings.confirmation(keyStored: true)
+        XCTAssertEqual(result.text, "Saved. The chat now uses OpenAI (gpt-4o-mini).")
+        XCTAssertTrue(result.ok)
+    }
+
+    func testSaveReturnsFalseWhenKeychainFails() {
+        var stored: [String: String] = [:]
+        let keys = DesignKeyStore(
+            read: { stored[$0] },
+            save: { _, _ in false },
+            delete: { stored[$0] = nil },
+            studioKeyFile: { nil }
+        )
+        let settings = DesignChatSettings(
+            defaults: freshDefaults(),
+            keys: keys
+        )
+        XCTAssertFalse(settings.save(provider: .openai, newKey: "abc", model: "", address: "", sendPicture: true))
+        XCTAssertFalse(settings.confirmation(keyStored: false).ok)
+    }
+
+    func testConfirmationWhenNoKeyStored() {
+        var stored: [String: String] = [:]
+        let keys = DesignKeyStore(
+            read: { stored[$0] },
+            save: { stored[$0] = $1; return true },
+            delete: { stored[$0] = nil },
+            studioKeyFile: { nil }
+        )
+        let settings = DesignChatSettings(
+            defaults: freshDefaults(),
+            keys: keys
+        )
+        XCTAssertTrue(settings.save(provider: .deepseek, newKey: "", model: "", address: "", sendPicture: true))
+        let result = settings.confirmation(keyStored: true)
+        XCTAssertEqual(result.text, "Saved, but DeepSeek has no key yet. Paste it above and press Save.")
+        XCTAssertFalse(result.ok)
+    }
+
     func testChatRequestOpenAI() throws {
         let request = try DesignChatClient.chatRequest(
             provider: .openai,
