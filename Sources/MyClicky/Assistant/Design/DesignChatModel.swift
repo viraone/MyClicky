@@ -207,7 +207,7 @@ final class DesignChatModel: ObservableObject {
         )
         let data = try await DesignChatClient.send(req, provider: provider, key: key)
         guard let text = DesignChatClient.replyText(from: data) else {
-            throw DesignChatClient.Failure(message: "\(provider.title) sent an empty answer.")
+            throw DesignChatClient.Failure(message: DesignChatClient.emptyAnswer(provider: provider, data: data))
         }
         if let json = AnthropicService.parseJSONObject(from: text) {
             return json

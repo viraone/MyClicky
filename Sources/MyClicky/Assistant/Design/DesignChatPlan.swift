@@ -21,6 +21,7 @@ enum DesignChatPlan {
     {"type":"add_shape","shape":"rectangle"|"ellipse"|"triangle"|"star"|"hexagon"|"line"|"arrow", plus any of the fields above}
     {"type":"add_image","attachment":1, plus any of: x, y, width, height} puts an attached picture on the page
     {"type":"update","id":"...","attachment":1} swaps the photo in an image layer for an attached picture
+    {"type":"add_card","name":"...","attachment":1 (optional)} adds one more card to a grid of matching cards, for example another performer, and re-arranges the whole grid. ALWAYS use this for that: never build a card out of shapes and never move the other cards yourself. Only a name is needed; without a picture the card gets an empty photo box. Never invent a name or use a placeholder: if no name was given, ask for it and return no actions.
     {"type":"delete","id":"..."}
     {"type":"front","id":"..."} or {"type":"back","id":"..."}
     {"type":"background","color":"#RRGGBB"} and optionally "color2":"#RRGGBB" and "angle" for a gradient
@@ -91,6 +92,7 @@ enum DesignChatPlan {
             case "add_text": addText(action, document: &document, pi: pi)
             case "add_shape": addShape(action, document: &document, pi: pi)
             case "add_image": addImage(action, document: &document, pi: pi, pictures: pictures)
+            case "add_card": addCard(action, document: &document, pi: pi, pictures: pictures)
             case "delete": delete(action, document: &document, pi: pi)
             case "front": reorder(action, document: &document, pi: pi, front: true)
             case "back": reorder(action, document: &document, pi: pi, front: false)
@@ -231,6 +233,13 @@ enum DesignChatPlan {
         }
         applyFields(action, to: &element)
         document.pages[pi].elements.append(element)
+    }
+
+    private static func addCard(_ action: [String: Any], document: inout DesignDocument, pi: Int, pictures: [Int: Picture]) {
+        guard let name = (action["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else { return }
+        let picture = (action["attachment"] as? NSNumber).flatMap { pictures[$0.intValue] }
+        let size = document.size
+        _ = DesignChatCards.add(name: name, pictureFile: picture?.file, to: &document.pages[pi], size: size)
     }
 
     private static func delete(_ action: [String: Any], document: inout DesignDocument, pi: Int) {

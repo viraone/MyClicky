@@ -263,4 +263,38 @@ final class DesignChatPlanTests: XCTestCase {
         XCTAssertEqual(updated.image.file, "a.png")
         XCTAssertEqual(updated.width, 50, accuracy: 0.01)
     }
+
+    func testAddCard() {
+        var document = DesignDocument()
+        document.width = 1080
+        document.height = 1350
+        var a = DesignElement(kind: .rectangle)
+        a.x = 100
+        a.y = 100
+        a.width = 400
+        a.height = 300
+        var b = DesignElement(kind: .rectangle)
+        b.x = 520
+        b.y = 100
+        b.width = 400
+        b.height = 300
+        document.pages[0].elements = [a, b]
+        let pageID = document.pages[0].id
+        let actions: [[String: Any]] = [
+            ["type": "add_card", "name": "Sam Demo"]
+        ]
+        let changed = DesignChatPlan.apply(actions, to: &document, pageID: pageID)
+        XCTAssertEqual(changed, 1)
+        XCTAssertEqual(document.pages[0].elements.count, 3)
+        var fresh = DesignDocument()
+        fresh.width = 1080
+        fresh.height = 1350
+        fresh.pages[0].elements = [a, b]
+        let freshPageID = fresh.pages[0].id
+        let noName: [[String: Any]] = [
+            ["type": "add_card"]
+        ]
+        let changedNoName = DesignChatPlan.apply(noName, to: &fresh, pageID: freshPageID)
+        XCTAssertEqual(changedNoName, 0)
+    }
 }

@@ -52,6 +52,7 @@ enum DesignChatClient {
         switch provider {
         case .qwen: return ["enable_thinking": false]
         case .studio: return ["chat_template_kwargs": ["enable_thinking": false]]
+        case .deepseek: return ["thinking": ["type": "disabled"]]
         default: return [:]
         }
     }
@@ -116,6 +117,15 @@ enum DesignChatClient {
         let cleaned = content.replacingOccurrences(of: "(?s)<think>.*?</think>", with: "", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return cleaned.isEmpty ? nil : cleaned
+    }
+
+    /// What to say when a reply has no words in it.
+    static func emptyAnswer(provider: DesignChatProvider, data: Data) -> String {
+        let choice = (parse(data)?["choices"] as? [[String: Any]])?.first
+        if choice?["finish_reason"] as? String == "length" {
+            return "\(provider.title) ran out of room before it answered. Ask for a smaller change and try again."
+        }
+        return "\(provider.title) sent an empty answer. Press send again to retry."
     }
 
     static func modelIDs(from data: Data) -> [String] {

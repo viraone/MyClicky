@@ -180,6 +180,35 @@ final class DesignChatProviderTests: XCTestCase {
         XCTAssertEqual(content.count, 2)
     }
 
+    func testChatRequestDeepSeekDisablesThinking() throws {
+        let request = try DesignChatClient.chatRequest(
+            provider: .deepseek,
+            baseURL: "https://api.deepseek.com",
+            key: "k",
+            model: "deepseek-chat",
+            system: "sys",
+            userText: "hello",
+            jpeg: nil,
+            maxTokens: 100
+        )
+        let body = try XCTUnwrap(request.httpBody)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let thinking = try XCTUnwrap(json["thinking"] as? [String: String])
+        XCTAssertEqual(thinking, ["type": "disabled"])
+    }
+
+    func testEmptyAnswerWhenLengthExceeded() {
+        let data = Data(#"{"choices":[{"finish_reason":"length","message":{"content":""}}]}"#.utf8)
+        let message = DesignChatClient.emptyAnswer(provider: .deepseek, data: data)
+        XCTAssertTrue(message.contains("ran out of room"))
+    }
+
+    func testEmptyAnswerWhenStopped() {
+        let data = Data(#"{"choices":[{"finish_reason":"stop","message":{"content":""}}]}"#.utf8)
+        let message = DesignChatClient.emptyAnswer(provider: .deepseek, data: data)
+        XCTAssertTrue(message.contains("empty answer"))
+    }
+
     func testReplyTextStripsThinkBlock() {
         let content = "<" + "think" + ">x{y}</" + "think" + ">\n{\"reply\":\"ok\"}"
         let response: [String: Any] = [
