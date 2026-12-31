@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		1DDF0E4481432DCD6CFCBD09 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D22A5542117F96312410A196 /* Assets.xcassets */; };
 		1F68532AF6DDF6D35846DC30 /* ClickyClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86227D5231F0CBF8D14857D5 /* ClickyClient.swift */; };
 		3312FEFF9E3CCF65229DA6BA /* NumpadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27253BD6F61C4068F28E1B83 /* NumpadView.swift */; };
 		AD5938797EE297E880BDF904 /* SpeechRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68E569B420BBB248B89D64D8 /* SpeechRecorder.swift */; };
@@ -20,6 +21,7 @@
 		68E569B420BBB248B89D64D8 /* SpeechRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpeechRecorder.swift; sourceTree = "<group>"; };
 		86227D5231F0CBF8D14857D5 /* ClickyClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClickyClient.swift; sourceTree = "<group>"; };
 		9932B929AB78A0E00A55C541 /* ConfirmBackground.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = ConfirmBackground.jpg; sourceTree = "<group>"; };
+		D22A5542117F96312410A196 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D34AEED81DAFA7B380917FAC /* ClickyRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClickyRemoteApp.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -35,6 +37,7 @@
 		5E4E7453D95A7C4FDF08D1FA /* Resources */ = {
 			isa = PBXGroup;
 			children = (
+				D22A5542117F96312410A196 /* Assets.xcassets */,
 				9932B929AB78A0E00A55C541 /* ConfirmBackground.jpg */,
 			);
 			path = Resources;
@@ -119,6 +122,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1DDF0E4481432DCD6CFCBD09 /* Assets.xcassets in Resources */,
 				FAECF3D7900EB7734A564594 /* ConfirmBackground.jpg in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -207,9 +211,9 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Peeky Remote";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Peeky Remote uses the camera to snap a photo and save it to your Mac.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Peeky Remote adds the photos you snap to your Photos library.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Peeky Remote connects to the Peeky app running on your Mac over your local network.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Peeky Remote uses the microphone so you can speak questions to your Mac.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Peeky Remote adds the photos you snap to your Photos library.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Your speech is transcribed on-device before being sent to your Mac.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeRight UIInterfaceOrientationLandscapeLeft";
@@ -237,9 +241,9 @@
 				INFOPLIST_FILE = Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Peeky Remote";
 				INFOPLIST_KEY_NSCameraUsageDescription = "Peeky Remote uses the camera to snap a photo and save it to your Mac.";
-				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Peeky Remote adds the photos you snap to your Photos library.";
 				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Peeky Remote connects to the Peeky app running on your Mac over your local network.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Peeky Remote uses the microphone so you can speak questions to your Mac.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "Peeky Remote adds the photos you snap to your Photos library.";
 				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "Your speech is transcribed on-device before being sent to your Mac.";
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeRight UIInterfaceOrientationLandscapeLeft";

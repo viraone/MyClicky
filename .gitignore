@@ -6,3 +6,4 @@ xcuserdata/
 *.png
 ClickyLogs/data.js
 .swiftpm/
+!ClickyRemote/Resources/Assets.xcassets/**/*.png
