@@ -102,7 +102,7 @@ final class DesignChatModel: ObservableObject {
             userText += "The page now:\n"
             userText += DesignChatPlan.describe(editor.document, pageIndex: editor.pageIndex, selection: editor.selection)
             if !sent.isEmpty {
-                userText += "\n\nAttached pictures (put them on the page with add_image, or swap a photo with update):\n"
+                userText += "\n\nAttached pictures (for a new card put \"attachment\" on add_card; fill an emptyPhotoBox layer with update; otherwise use add_image; swap a photo with update):\n"
                 for (index, attachment) in sent.enumerated() {
                     userText += "\(index + 1): \(attachment.name) (\(attachment.width) x \(attachment.height))\n"
                 }
@@ -126,7 +126,7 @@ final class DesignChatModel: ObservableObject {
                 response = try await request(DesignChatPlan.systemPrompt, userText, pictures)
             }
             let reply = ((response["reply"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            let actions = (response["actions"] as? [[String: Any]]) ?? []
+            let actions = DesignChatPlan.assigningAttachments((response["actions"] as? [[String: Any]]) ?? [], count: sent.count)
             guard editor.document.id == docID else {
                 append(Message(role: .problem, text: "You switched designs, so I didn't change anything."), to: docID)
                 return

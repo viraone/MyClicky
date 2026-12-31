@@ -297,4 +297,87 @@ final class DesignChatPlanTests: XCTestCase {
         let changedNoName = DesignChatPlan.apply(noName, to: &fresh, pageID: freshPageID)
         XCTAssertEqual(changedNoName, 0)
     }
+
+    func testAssigningAttachmentsGivesCardTheAttachedPicture() {
+        let actions: [[String: Any]] = [
+            ["type": "add_card", "name": "Sam Demo"]
+        ]
+        let result = DesignChatPlan.assigningAttachments(actions, count: 1)
+        XCTAssertEqual(result[0]["attachment"] as? Int, 1)
+    }
+
+    func testAssigningAttachmentsSkipsUsedAndReadsStrings() {
+        let actions: [[String: Any]] = [
+            ["type": "add_image", "attachment": "1"],
+            ["type": "add_card", "name": "Sam Demo"]
+        ]
+        let result = DesignChatPlan.assigningAttachments(actions, count: 2)
+        XCTAssertEqual(result[0]["attachment"] as? Int, 1)
+        XCTAssertEqual(result[1]["attachment"] as? Int, 2)
+    }
+
+    func testAssigningAttachmentsWithNothingAttached() {
+        let actions: [[String: Any]] = [
+            ["type": "add_card", "name": "Sam Demo"]
+        ]
+        let result = DesignChatPlan.assigningAttachments(actions, count: 0)
+        XCTAssertNil(result[0]["attachment"])
+    }
+
+    func testDescribeMarksEmptyPhotoBox() {
+        var document = DesignDocument()
+        var empty = DesignElement(kind: .image)
+        empty.image.file = ""
+        var filled = DesignElement(kind: .image)
+        filled.image.file = "old.png"
+        document.pages[0].elements = [empty, filled]
+        let json = DesignChatPlan.describe(document, pageIndex: 0, selection: [])
+        XCTAssertEqual(json.components(separatedBy: "emptyPhotoBox").count, 2)
+    }
+
+    func testAddImageFillsEmptyPhotoBox() {
+        var document = DesignDocument()
+        var element = DesignElement(kind: .image)
+        element.image.file = ""
+        element.x = 10
+        element.y = 20
+        element.width = 300
+        element.height = 350
+        document.pages[0].elements = [element]
+        let pageID = document.pages[0].id
+        let pictures: [Int: DesignChatPlan.Picture] = [
+            1: .init(file: "a.png", size: CGSize(width: 400, height: 200))
+        ]
+        let actions: [[String: Any]] = [
+            ["type": "add_image", "attachment": 1, "width": 450]
+        ]
+        let changed = DesignChatPlan.apply(actions, to: &document, pageID: pageID, pictures: pictures)
+        XCTAssertEqual(changed, 1)
+        XCTAssertEqual(document.pages[0].elements.count, 1)
+        let updated = document.pages[0].elements[0]
+        XCTAssertEqual(updated.image.file, "a.png")
+        XCTAssertEqual(updated.x, 10, accuracy: 0.01)
+        XCTAssertEqual(updated.width, 300, accuracy: 0.01)
+    }
+
+    func testAddImageWithPositionKeepsEmptyBox() {
+        var document = DesignDocument()
+        var element = DesignElement(kind: .image)
+        element.image.file = ""
+        element.x = 10
+        element.y = 20
+        element.width = 300
+        element.height = 350
+        document.pages[0].elements = [element]
+        let pageID = document.pages[0].id
+        let pictures: [Int: DesignChatPlan.Picture] = [
+            1: .init(file: "a.png", size: CGSize(width: 400, height: 200))
+        ]
+        let actions: [[String: Any]] = [
+            ["type": "add_image", "attachment": 1, "x": 0, "y": 0]
+        ]
+        DesignChatPlan.apply(actions, to: &document, pageID: pageID, pictures: pictures)
+        XCTAssertEqual(document.pages[0].elements.count, 2)
+        XCTAssertEqual(document.pages[0].elements[0].image.file, "")
+    }
 }

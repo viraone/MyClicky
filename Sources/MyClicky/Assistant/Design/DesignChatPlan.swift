@@ -19,15 +19,51 @@ enum DesignChatPlan {
     {"type":"update","id":"...", plus any of: x, y, width, height, rotation, opacity (0-1), text, fontSize, font, bold, italic, textColor, align ("left","center","right"), fill, stroke, strokeWidth, cornerRadius, shadow}
     {"type":"add_text","text":"...", plus any of the fields above}
     {"type":"add_shape","shape":"rectangle"|"ellipse"|"triangle"|"star"|"hexagon"|"line"|"arrow", plus any of the fields above}
-    {"type":"add_image","attachment":1, plus any of: x, y, width, height} puts an attached picture on the page
+    {"type":"add_image","attachment":1, plus any of: x, y, width, height} puts an attached picture on the page; without x and y it fills the first empty photo box if there is one
     {"type":"update","id":"...","attachment":1} swaps the photo in an image layer for an attached picture
-    {"type":"add_card","name":"...","attachment":1 (optional)} adds one more card to a grid of matching cards, for example another performer, and re-arranges the whole grid. ALWAYS use this for that: never build a card out of shapes and never move the other cards yourself. Only a name is needed; without a picture the card gets an empty photo box. Never invent a name or use a placeholder: if no name was given, ask for it and return no actions.
+    A layer with "emptyPhotoBox": true is waiting for its picture: fill it with update and "attachment".
+    {"type":"add_card","name":"...","attachment":1 (give it whenever a picture is attached for this card)} adds one more card to a grid of matching cards, for example another performer, and re-arranges the whole grid. ALWAYS use this for that: never build a card out of shapes and never move the other cards yourself. Only a name is needed; without a picture the card gets an empty photo box. Never invent a name or use a placeholder: if no name was given, ask for it and return no actions.
     {"type":"delete","id":"..."}
     {"type":"front","id":"..."} or {"type":"back","id":"..."}
     {"type":"background","color":"#RRGGBB"} and optionally "color2":"#RRGGBB" and "angle" for a gradient
 
     Colours are "#RRGGBB"; fill may also be "none". A text box must be big enough for its words: about fontSize x 1.25 tall for each line. Keep everything inside the page. Change only what was asked.
     """
+
+    /// The model often forgets to name the picture: a new card with no "attachment" takes the next attached picture nothing else uses.
+    static func assigningAttachments(_ actions: [[String: Any]], count: Int) -> [[String: Any]] {
+        guard count > 0 else { return actions }
+        func attachmentNumber(_ action: [String: Any]) -> Int? {
+            let value: Int?
+            if let n = (action["attachment"] as? NSNumber)?.intValue {
+                value = n
+            } else if let s = action["attachment"] as? String {
+                value = Int(s.trimmingCharacters(in: .whitespaces))
+            } else {
+                value = nil
+            }
+            guard let n = value, (1...count).contains(n) else { return nil }
+            return n
+        }
+        var result = actions
+        var used = Set<Int>()
+        for i in result.indices {
+            if let n = attachmentNumber(result[i]) {
+                result[i]["attachment"] = n
+                used.insert(n)
+            }
+        }
+        for i in result.indices {
+            let type = (result[i]["type"] as? String)?.lowercased()
+            if type == "add_card", attachmentNumber(result[i]) == nil {
+                if let n = (1...count).first(where: { !used.contains($0) }) {
+                    result[i]["attachment"] = n
+                    used.insert(n)
+                }
+            }
+        }
+        return result
+    }
 
     /// First 8 characters of a UUID, lowercased.
     static func shortID(_ id: UUID) -> String {
@@ -61,6 +97,9 @@ enum DesignChatPlan {
                 item["textColor"] = element.text.color.hex
                 item["align"] = element.text.alignment.rawValue
             } else {
+                if element.kind == .image && element.image.file.isEmpty {
+                    item["emptyPhotoBox"] = true
+                }
                 item["fill"] = fillText(element.fill)
                 if element.strokeWidth > 0 {
                     item["stroke"] = element.stroke.hex
@@ -210,6 +249,12 @@ enum DesignChatPlan {
     private static func addImage(_ action: [String: Any], document: inout DesignDocument, pi: Int, pictures: [Int: Picture]) {
         guard let key = (action["attachment"] as? NSNumber)?.intValue,
               let p = pictures[key] else { return }
+        if num(action, "x") == nil && num(action, "y") == nil {
+            if let idx = document.pages[pi].elements.firstIndex(where: { $0.kind == .image && $0.image.file.isEmpty && !$0.locked }) {
+                document.pages[pi].elements[idx].image.file = p.file
+                return
+            }
+        }
         var element = DesignElement.newImage(file: p.file, natural: p.size, page: document.size)
         let w = num(action, "width")
         let h = num(action, "height")
