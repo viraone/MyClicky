@@ -97,6 +97,11 @@ struct DesignTopBar: View {
                         model.resize(width: w, height: h)
                     }
                 }
+                Divider()
+                Button("Make square, portrait and story copies…") {
+                    chooseFolderForEverySize()
+                }
+                .help("Copies of this design, laid out again for each size, saved as PNG too")
             }
             .padding()
             .preferredColorScheme(.dark)
@@ -180,6 +185,9 @@ struct DesignTopBar: View {
                     save(format)
                 }
             }
+            Button("Animated video (MP4)…") {
+                saveVideo()
+            }
             Divider()
             Button("Copy image") {
                 copy()
@@ -235,6 +243,21 @@ struct DesignTopBar: View {
         }
     }
 
+    private func chooseFolderForEverySize() {
+        showSize = false
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSOpenPanel()
+        panel.level = .floating
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Save here"
+        panel.message = "Choose where to put a picture of every size"
+        if panel.runModal() == .OK, let url = panel.url {
+            model.makeEverySize(exportingTo: url)
+        }
+    }
+
     private func bulkCreate() {
         let panel = NSOpenPanel()
         panel.level = .floating
@@ -248,6 +271,29 @@ struct DesignTopBar: View {
                     model.notice = "Made \(n) sets of pages."
                 }
             }
+        }
+    }
+
+    private func saveVideo() {
+        NSApp.activate(ignoringOtherApps: true)
+        let panel = NSSavePanel()
+        panel.level = .floating
+        panel.allowedContentTypes = [.mpeg4Movie]
+        panel.nameFieldStringValue = "\(model.document.name).mp4"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let page = model.page
+        let size = model.document.size
+        var images: [String: CGImage] = [:]
+        for element in page.elements where element.kind == .image {
+            images[element.image.file] = model.loader(element.image.file)
+        }
+        let pictures = images
+        model.notice = "Making the video…"
+        Task {
+            let saved = await Task.detached(priority: .userInitiated) {
+                DesignVideoExport.export(page: page, size: size, to: url, loader: { pictures[$0] })
+            }.value
+            model.notice = saved ? "Saved the video." : "Couldn't save the video."
         }
     }
 }

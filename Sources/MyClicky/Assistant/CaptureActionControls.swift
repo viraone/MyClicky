@@ -5,6 +5,7 @@ import SwiftUI
 /// toggle the capture-history list. Lives at the top of the Capture tab.
 struct CaptureModeBar: View {
     @ObservedObject var state: AssistantState
+    @ObservedObject private var guide = ShowAndTellRecorder.shared
 
     var body: some View {
         HStack(spacing: 6) {
@@ -20,6 +21,11 @@ struct CaptureModeBar: View {
             pill("5s", symbol: "timer") {
                 state.onTriggerTimedCapture?(5)
             }
+            pill(guide.recording ? "Stop guide (\(guide.count))" : "Guide", symbol: guide.recording ? "stop.circle.fill" : "list.number", filled: guide.recording) {
+                guide.toggle()
+            }
+            .fixedSize()
+            .help(guide.note ?? "Show and tell: click through something while you talk, get a step-by-step guide")
             if state.designPaused {
                 pill("Back to your design", symbol: "paintpalette", filled: true) {
                     state.showingCaptureHistory = false

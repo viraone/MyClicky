@@ -149,6 +149,9 @@ struct CaptureMarkupEditor: View {
     @State private var zoomScale: CGFloat = 1.0
     @State private var keyMonitor: Any?
     @State private var beforeMoveSnapshot: CaptureEditorSnapshot?
+    @State private var privacyBusy = false
+    @State private var privacyNote: String?
+    @State private var showsTalkBar = false
 
     var body: some View {
         VStack(spacing: 7) {
@@ -173,6 +176,24 @@ struct CaptureMarkupEditor: View {
                 }
 
                 Spacer(minLength: 4)
+
+                Button {
+                    showsTalkBar.toggle()
+                } label: {
+                    Image(systemName: "waveform")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(showsTalkBar ? AnyShapeStyle(Color.cyan) : AnyShapeStyle(.foreground))
+                .help("Tell Peeky what to mark, by typing or talking")
+
+                Button {
+                    hidePrivateInfo()
+                } label: {
+                    Image(systemName: "eye.slash.circle")
+                }
+                .buttonStyle(.plain)
+                .disabled(privacyBusy)
+                .help("Hide private info: emails, phone numbers, keys, card numbers and addresses")
 
                 // Icon-only like Undo and Trash: the tool row already fills the
                 // narrowest panel, and a text label would truncate the tools.
@@ -261,6 +282,17 @@ struct CaptureMarkupEditor: View {
             }
 
             secondaryToolBar
+
+            if showsTalkBar {
+                CaptureTalkBar(image: { shownCGImage() }, onApply: applyTalk)
+            }
+
+            if let privacyNote {
+                Text(privacyNote)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.orange)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             if showsBackgroundControls {
                 backgroundControls
@@ -722,6 +754,51 @@ struct CaptureMarkupEditor: View {
         let before = currentSnapshot
         work()
         history.record(previous: before, current: currentSnapshot)
+    }
+
+    /// Covers emails, phone numbers, keys and the like with the chosen redact style. One undo removes them all.
+    private func hidePrivateInfo() {
+        let shown = displayedImage
+        var proposed = CGRect(origin: .zero, size: shown.size)
+        guard let cgImage = shown.cgImage(forProposedRect: &proposed, context: nil, hints: nil) else { return }
+        let crop = cropRect
+        privacyBusy = true
+        privacyNote = "Looking for private info…"
+        Task { @MainActor in
+            let found = await CapturePrivacyScan.privateRects(in: cgImage)
+            privacyBusy = false
+            guard crop == cropRect else {
+                privacyNote = "The picture was cropped while looking. Press the button again."
+                return
+            }
+            guard !found.isEmpty else {
+                privacyNote = "No private info found. Check the picture yourself too."
+                return
+            }
+            commitChange {
+                for rect in found {
+                    let start = CGPoint(x: rect.minX, y: rect.minY)
+                    let end = CGPoint(x: rect.maxX, y: rect.maxY)
+                    annotations.append(CaptureMarkupAnnotation(kind: .redact(start, end, redactMode), color: color))
+                }
+            }
+            privacyNote = "Hid \(found.count) private item(s). Check the picture before sharing."
+        }
+    }
+
+    private func shownCGImage() -> CGImage? {
+        let shown = displayedImage
+        var proposed = CGRect(origin: .zero, size: shown.size)
+        return shown.cgImage(forProposedRect: &proposed, context: nil, hints: nil)
+    }
+
+    /// Adds what the AI picked out as ordinary markup; one undo removes all of it.
+    private func applyTalk(_ json: [String: Any], _ lines: [CaptureTextLine]) -> Int {
+        let added = CaptureTalkPlan.annotations(from: json, lines: lines, existing: annotations, color: color, redactMode: redactMode)
+        if !added.isEmpty {
+            commitChange { annotations.append(contentsOf: added) }
+        }
+        return added.count
     }
 
     private func performUndo() {
