@@ -13,6 +13,7 @@ final class ShowAndTellRecorder: ObservableObject {
     @Published private(set) var note: String?
 
     private let capture = ScreenCaptureService()
+    private let stopPanel = ShowAndTellStopPanel()
     private var speech: SpeechService?
     private var monitor: Any?
     private var heard = ""
@@ -79,6 +80,7 @@ final class ShowAndTellRecorder: ObservableObject {
         }
 
         recording = true
+        stopPanel.show(recorder: self)
         note = speech == nil
             ? "Recording clicks (no microphone)."
             : "Recording. Click through it and say what you do."
@@ -104,6 +106,7 @@ final class ShowAndTellRecorder: ObservableObject {
     func stop() async {
         guard recording else { return }
         recording = false
+        stopPanel.hide()
         if let monitor {
             NSEvent.removeMonitor(monitor)
         }
