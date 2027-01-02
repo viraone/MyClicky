@@ -2,6 +2,15 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
+enum DesignChatInput {
+    static let lineHeight = 17.0
+    static let maxLines = 20
+    /// Lines the box shows after the handle was dragged `up` points from where it started (negative = dragged down).
+    static func lines(start: Int, up: Double) -> Int {
+        min(max(start + Int((up / lineHeight).rounded()), 1), maxLines)
+    }
+}
+
 struct DesignChatPanel: View {
     @ObservedObject var model: DesignEditorModel
     @ObservedObject var chat: DesignChatModel
@@ -15,6 +24,8 @@ struct DesignChatPanel: View {
     @State private var confirmation = ""
     @FocusState private var composerFocused: Bool
     @State private var pasteMonitor: Any?
+    @AppStorage("designChatInputLines") private var inputLines = 1
+    @State private var inputDragStart: Int?
 
     init(model: DesignEditorModel, chat: DesignChatModel, width: CGFloat = 300, isWide: Bool = false, onToggleWide: (() -> Void)? = nil, onClose: @escaping () -> Void) {
         self.model = model
@@ -216,6 +227,33 @@ struct DesignChatPanel: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
+            Capsule()
+                .fill(Color.white.opacity(0.35))
+                .frame(width: 36, height: 4)
+                .frame(maxWidth: .infinity, minHeight: 10)
+                .contentShape(Rectangle())
+                .help("Drag to make the box taller. Double-click to reset.")
+                .onHover { inside in
+                    if inside {
+                        NSCursor.resizeUpDown.push()
+                    } else {
+                        NSCursor.pop()
+                    }
+                }
+                .onTapGesture(count: 2) {
+                    inputLines = 1
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                        .onChanged { value in
+                            let start = inputDragStart ?? inputLines
+                            inputDragStart = start
+                            inputLines = DesignChatInput.lines(start: start, up: -Double(value.translation.height))
+                        }
+                        .onEnded { _ in
+                            inputDragStart = nil
+                        }
+                )
             if !chat.attachments.isEmpty {
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 8) {
@@ -252,7 +290,7 @@ struct DesignChatPanel: View {
             }
             TextField("Ask AI to change this design…", text: $chat.draft, axis: .vertical)
                 .textFieldStyle(.plain)
-                .lineLimit(1...5)
+                .lineLimit(inputLines...max(inputLines, 5))
                 .onSubmit(send)
                 .focused($composerFocused)
             HStack {
