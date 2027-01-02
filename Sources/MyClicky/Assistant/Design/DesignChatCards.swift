@@ -18,35 +18,7 @@ enum DesignChatCards {
         guard pageArea > 0 else { return false }
 
         // 1. Find rectangles of a matching size that form a non-overlapping group.
-        var grouped: [GroupKey: [DesignElement]] = [:]
-        var keyOrder: [GroupKey] = []
-        for element in page.elements where element.kind == .rectangle {
-            let frame = element.frame
-            let rectangleArea = frame.width * frame.height
-            let share = rectangleArea / pageArea
-            guard share >= 0.04, share <= 0.5 else { continue }
-            let key = GroupKey(
-                width: Int(frame.width.rounded()),
-                height: Int(frame.height.rounded())
-            )
-            if grouped[key] == nil {
-                keyOrder.append(key)
-            }
-            grouped[key, default: []].append(element)
-        }
-
-        var anchors: [DesignElement] = []
-        var bestScore: CGFloat = -1
-        for key in keyOrder {
-            guard let group = grouped[key], group.count >= 2 else { continue }
-            guard !overlaps(group) else { continue }
-            let groupArea = CGFloat(key.width) * CGFloat(key.height)
-            let score = CGFloat(group.count) * groupArea
-            if score > bestScore {
-                bestScore = score
-                anchors = group
-            }
-        }
+        var anchors = anchors(in: page, size: size)
         guard !anchors.isEmpty else { return false }
 
         // 2. Order anchors by row, then left to right.
@@ -167,6 +139,108 @@ enum DesignChatCards {
         page.elements = page.elements.map { movedByID[$0.id] ?? $0 }
         page.elements.append(contentsOf: copies)
         return true
+    }
+
+    static func swap(_ first: String, _ second: String, in page: inout DesignPage, size: CGSize) -> Bool {
+        let pageArea = size.width * size.height
+        guard pageArea > 0 else { return false }
+        let anchors = anchors(in: page, size: size)
+        guard !anchors.isEmpty else { return false }
+
+        let targetFirst = first.trimmingCharacters(in: .whitespaces).lowercased()
+        let targetSecond = second.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !targetFirst.isEmpty, !targetSecond.isEmpty else { return false }
+
+        func cardIndex(for name: String) -> Int? {
+            for (index, anchor) in anchors.enumerated() {
+                let anchorFrame = anchor.frame
+                let anchorArea = anchorFrame.width * anchorFrame.height
+                let expanded = anchorFrame.insetBy(dx: -16, dy: -16)
+                let members = page.elements.filter { element in
+                    let frame = element.frame
+                    let center = CGPoint(x: frame.midX, y: frame.midY)
+                    let elementArea = frame.width * frame.height
+                    return expanded.contains(center) && elementArea <= anchorArea * 1.2
+                }
+                if members.contains(where: { element in
+                    guard element.kind == .text else { return false }
+                    return element.text.string.trimmingCharacters(in: .whitespaces).lowercased() == name
+                }) {
+                    return index
+                }
+            }
+            return nil
+        }
+
+        guard let indexA = cardIndex(for: targetFirst),
+              let indexB = cardIndex(for: targetSecond),
+              indexA != indexB else { return false }
+
+        let anchorA = anchors[indexA]
+        let anchorB = anchors[indexB]
+        let dx = anchorB.x - anchorA.x
+        let dy = anchorB.y - anchorA.y
+
+        func memberIDs(of anchor: DesignElement) -> Set<UUID> {
+            let anchorFrame = anchor.frame
+            let anchorArea = anchorFrame.width * anchorFrame.height
+            let expanded = anchorFrame.insetBy(dx: -16, dy: -16)
+            return Set(page.elements.filter { element in
+                let frame = element.frame
+                let center = CGPoint(x: frame.midX, y: frame.midY)
+                let elementArea = frame.width * frame.height
+                return expanded.contains(center) && elementArea <= anchorArea * 1.2
+            }.map(\.id))
+        }
+
+        let idsA = memberIDs(of: anchorA)
+        let idsB = memberIDs(of: anchorB)
+
+        for index in page.elements.indices {
+            let id = page.elements[index].id
+            if idsA.contains(id) {
+                page.elements[index].x += Double(dx)
+                page.elements[index].y += Double(dy)
+            } else if idsB.contains(id) {
+                page.elements[index].x -= Double(dx)
+                page.elements[index].y -= Double(dy)
+            }
+        }
+        return true
+    }
+
+    private static func anchors(in page: DesignPage, size: CGSize) -> [DesignElement] {
+        let pageArea = size.width * size.height
+        guard pageArea > 0 else { return [] }
+        var grouped: [GroupKey: [DesignElement]] = [:]
+        var keyOrder: [GroupKey] = []
+        for element in page.elements where element.kind == .rectangle {
+            let frame = element.frame
+            let rectangleArea = frame.width * frame.height
+            let share = rectangleArea / pageArea
+            guard share >= 0.04, share <= 0.5 else { continue }
+            let key = GroupKey(
+                width: Int(frame.width.rounded()),
+                height: Int(frame.height.rounded())
+            )
+            if grouped[key] == nil {
+                keyOrder.append(key)
+            }
+            grouped[key, default: []].append(element)
+        }
+        var best: [DesignElement] = []
+        var bestScore: CGFloat = -1
+        for key in keyOrder {
+            guard let group = grouped[key], group.count >= 2 else { continue }
+            guard !overlaps(group) else { continue }
+            let groupArea = CGFloat(key.width) * CGFloat(key.height)
+            let score = CGFloat(group.count) * groupArea
+            if score > bestScore {
+                bestScore = score
+                best = group
+            }
+        }
+        return best
     }
 
     private static func overlaps(_ elements: [DesignElement]) -> Bool {

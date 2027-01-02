@@ -23,6 +23,7 @@ enum DesignChatPlan {
     {"type":"update","id":"...","attachment":1} swaps the photo in an image layer for an attached picture
     A layer with "emptyPhotoBox": true is waiting for its picture: fill it with update and "attachment".
     {"type":"add_card","name":"...","attachment":1 (give it whenever a picture is attached for this card)} adds one more card to a grid of matching cards, for example another performer, and re-arranges the whole grid. ALWAYS use this for that: never build a card out of shapes and never move the other cards yourself. Only a name is needed; without a picture the card gets an empty photo box. Never invent a name or use a placeholder: if no name was given, ask for it and return no actions.
+    {"type":"swap_cards","first":"NAME","second":"NAME"} makes two whole cards trade places (background, photo and name together). NAME is the words on that card. ALWAYS use this to swap cards or to move a card or performer to another's spot: never move a card's layers one by one.
     {"type":"delete","id":"..."}
     {"type":"front","id":"..."} or {"type":"back","id":"..."}
     {"type":"background","color":"#RRGGBB"} and optionally "color2":"#RRGGBB" and "angle" for a gradient
@@ -132,6 +133,7 @@ enum DesignChatPlan {
             case "add_shape": addShape(action, document: &document, pi: pi)
             case "add_image": addImage(action, document: &document, pi: pi, pictures: pictures)
             case "add_card": addCard(action, document: &document, pi: pi, pictures: pictures)
+            case "swap_cards": swapCards(action, document: &document, pi: pi)
             case "delete": delete(action, document: &document, pi: pi)
             case "front": reorder(action, document: &document, pi: pi, front: true)
             case "back": reorder(action, document: &document, pi: pi, front: false)
@@ -285,6 +287,12 @@ enum DesignChatPlan {
         let picture = (action["attachment"] as? NSNumber).flatMap { pictures[$0.intValue] }
         let size = document.size
         _ = DesignChatCards.add(name: name, pictureFile: picture?.file, to: &document.pages[pi], size: size)
+    }
+
+    private static func swapCards(_ action: [String: Any], document: inout DesignDocument, pi: Int) {
+        guard let first = action["first"] as? String,
+              let second = action["second"] as? String else { return }
+        _ = DesignChatCards.swap(first, second, in: &document.pages[pi], size: document.size)
     }
 
     private static func delete(_ action: [String: Any], document: inout DesignDocument, pi: Int) {

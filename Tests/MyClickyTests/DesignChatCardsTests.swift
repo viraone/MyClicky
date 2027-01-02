@@ -97,4 +97,49 @@ final class DesignChatCardsTests: XCTestCase {
         XCTAssertFalse(changed)
         XCTAssertEqual(page, original)
     }
+
+    func testSwapsTwoWholeCards() {
+        var page = makePage()
+        page.elements[1].text.string = "AL ONE"
+        page.elements[7].text.string = "BO TWO"
+
+        let didSwap = DesignChatCards.swap(
+            "al one",
+            "Bo Two",
+            in: &page,
+            size: CGSize(width: 1080, height: 1080)
+        )
+
+        XCTAssertTrue(didSwap)
+        XCTAssertEqual(page.elements.count, 9)
+
+        XCTAssertEqual(page.elements[0].x, 520, accuracy: 0.5)
+        XCTAssertEqual(page.elements[0].y, 420, accuracy: 0.5)
+        XCTAssertEqual(page.elements[1].x, 570, accuracy: 0.5)
+        XCTAssertEqual(page.elements[1].y, 660, accuracy: 0.5)
+        XCTAssertEqual(page.elements[6].x, 100, accuracy: 0.5)
+        XCTAssertEqual(page.elements[6].y, 100, accuracy: 0.5)
+        XCTAssertEqual(page.elements[7].x, 150, accuracy: 0.5)
+        XCTAssertEqual(page.elements[7].y, 340, accuracy: 0.5)
+        XCTAssertEqual(page.elements[2].x, 520, accuracy: 0.5)
+        XCTAssertEqual(page.elements[2].y, 100, accuracy: 0.5)
+        XCTAssertEqual(page.elements[8].x, 0, accuracy: 0.5)
+        XCTAssertEqual(page.elements[8].y, 1150, accuracy: 0.5)
+    }
+
+    func testSwapWithUnknownNameChangesNothing() {
+        var page = makePage()
+        page.elements[1].text.string = "AL ONE"
+        let original = page
+
+        let didSwap = DesignChatCards.swap(
+            "AL ONE",
+            "NOBODY",
+            in: &page,
+            size: CGSize(width: 1080, height: 1080)
+        )
+
+        XCTAssertFalse(didSwap)
+        XCTAssertEqual(page, original)
+    }
 }
